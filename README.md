@@ -2,7 +2,7 @@
 
 An Android audiobook player for listening to your own files. No account required.
 
-[Download LSTN 1.0 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v1.0)
+[Download LSTN 1.1 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v1.1)
 
 ## Listening
 
@@ -12,6 +12,12 @@ Select one DRM-free audiobook or multiple tracks from the same book. LSTN sorts 
 - Adjust playback from 0.5× to 3× and boost quiet recordings by up to 12 dB on supported devices.
 - Set the sleep timer for a fixed duration or the end of the current chapter.
 - Play in the background and resume from the last saved position.
+
+## Audiobook folder
+
+Open **Library → Choose audiobook folder** and select a folder in Android. LSTN requests read access to that folder and its subfolders. Scanning checks for audio and a usable duration. Review the relative paths and durations, select files, then choose separate books or combine tracks in the order shown. Importing creates private copies and requires enough device storage. A cloud document provider may download files during a scan.
+
+Use **Library → Audiobook folder → Scan for new audio** to check again. Scans run only on request. LSTN remembers the selected folder when the provider allows it and uses local fingerprints of document IDs to skip files imported since version 1.1. Older imports or files moved to another provider can appear again. **Forget folder** releases saved access and keeps imported books and listening progress.
 
 ## Optional [KRNL](https://github.com/b14nks/KRNL) theme sync
 

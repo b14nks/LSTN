@@ -4,6 +4,40 @@ import java.io.*;
 import java.util.*;
 
 final class Index {
+  private static final java.util.regex.Pattern AUDIO_FILE =
+      java.util.regex.Pattern.compile(
+          "(?i)\\.(mp[1234]|m4[abp]|aac|flac|oga|ogg|opus|wav|wave|amr|awb|3gp[p2]?|mka|webm|wma|aiff?|ac3|alac|caf|au|m4r|mpga)$");
+
+  static boolean audioCandidate(String name, String mime) {
+    return mime == null
+        || mime.isEmpty()
+        || mime.equals("application/octet-stream")
+        || mime.equals("application/ogg")
+        || mime.startsWith("audio/")
+        || AUDIO_FILE.matcher(name).find();
+  }
+
+  static String folderTitle(String root, List<String> paths) {
+    String parent = paths.get(0).substring(0, paths.get(0).lastIndexOf('/') + 1);
+    for (String path : paths) {
+      while (!path.startsWith(parent)) {
+        parent = parent.substring(0, parent.lastIndexOf('/', parent.length() - 2) + 1);
+      }
+    }
+    if (parent.isEmpty()) return root;
+    return parent.substring(parent.lastIndexOf('/', parent.length() - 2) + 1, parent.length() - 1);
+  }
+
+  static String fingerprint(String provider, String id) {
+    try {
+      byte[] key = (provider + "\u0000" + id).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      return Base64.getEncoder()
+          .encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(key));
+    } catch (java.security.NoSuchAlgorithmException impossible) {
+      throw new AssertionError(impossible);
+    }
+  }
+
   static int seek(int pos, long delta, int duration) {
     return (int) Math.max(0, Math.min(duration, pos + delta));
   }

@@ -8,6 +8,25 @@ class EngineTest {
   }
 
   public static void main(String[] args) throws Exception {
+    check(
+        Index.folderTitle("Books", java.util.Arrays.asList("Novel/2.wav", "Novel/10.wav"))
+            .equals("Novel"));
+    check(
+        Index.folderTitle(
+                "Books",
+                java.util.Arrays.asList("Author/Title/CD1/A.mp3", "Author/Title/CD2/B.mp3"))
+            .equals("Title"));
+    check(
+        Index.folderTitle("Books", java.util.Arrays.asList("Part/1.wav", "Part2/2.wav"))
+            .equals("Books"));
+    check(Index.audioCandidate("Novel.M4B", "video/mp4"));
+    check(Index.audioCandidate("unknown", "audio/flac"));
+    check(Index.audioCandidate("unknown", "application/octet-stream"));
+    check(!Index.audioCandidate("art.jpg", "image/jpeg"));
+    check(!Index.audioCandidate("notes.pdf", "application/pdf"));
+    check(Index.natural("Disc 2/Track 9.wav", "Disc 10/Track 1.wav") < 0);
+    check(!Index.fingerprint("one", "a").equals(Index.fingerprint("two", "a")));
+    check(Index.fingerprint("one", "a").equals(Index.fingerprint("one", "a")));
     java.util.List<String> themes =
         java.util.Arrays.asList("Frutiger Aero", "Paper", "Monochrome", "Ocean");
     for (boolean dark : new boolean[] {false, true}) {

@@ -142,10 +142,38 @@ final class ThemedDialog extends Dialog {
     return t;
   }
 
-  void action(String name, Runnable run) {
+  TextView action(String name, Runnable run) {
     actions.setVisibility(View.VISIBLE);
     TextView t = control(actions, name, run != null, run);
     if (run != null) submit = t;
+    return t;
+  }
+
+  TextView toggle(String name) {
+    TextView t = host.button(content, name, false, () -> {});
+    t.setFocusable(true);
+    styles.add(
+        l -> {
+          t.setTypeface(l.font, Typeface.BOLD);
+          t.setTextColor(l.accent);
+          t.setBackground(host.shape(l.panel, l.radius));
+        });
+    return t;
+  }
+
+  // Let long scan results recycle their rows while keeping the footer visible.
+  void list(ListView list) {
+    ScrollView scroll = (ScrollView) content.getParent();
+    LinearLayout card = (LinearLayout) scroll.getParent();
+    int index = card.indexOfChild(scroll);
+    scroll.removeView(content);
+    card.removeView(scroll);
+    list.addHeaderView(content, null, false);
+    card.addView(list, index, scroll.getLayoutParams());
+    styles.add(
+        l -> {
+          if (Build.VERSION.SDK_INT >= 29) list.setEdgeEffectColor(l.accent);
+        });
   }
 
   void onTheme(Consumer<Look> style) {

@@ -19,6 +19,7 @@ class Book {
       chapters = new TreeMap<>(),
       marks = new TreeMap<>();
   ArrayList<String> history = new ArrayList<>();
+  final Set<String> sources = new HashSet<>();
 
   Book() {}
 
@@ -53,6 +54,8 @@ class Book {
     load(j.getJSONObject("marks"), marks);
     JSONArray a = j.getJSONArray("history");
     for (int i = 0; i < a.length(); i++) history.add(a.getString(i));
+    JSONArray ids = j.optJSONArray("sources");
+    if (ids != null) for (int i = 0; i < ids.length(); i++) sources.add(ids.getString(i));
   }
 
   void load(JSONObject j, Map<Integer, String> map) throws JSONException {
@@ -82,6 +85,7 @@ class Book {
           .put("chapters", encode(chapters))
           .put("marks", encode(marks))
           .put("history", new JSONArray(history))
+          .put("sources", new JSONArray(sources))
           .toString();
     } catch (JSONException e) {
       throw new IllegalStateException(e);
@@ -110,7 +114,17 @@ class Book {
     return !file.exists() && tmp.renameTo(file);
   }
 
+  static int audioDuration(MediaMetadataRetriever r) throws IOException {
+    int length = Integer.parseInt(tag(r, METADATA_KEY_DURATION));
+    if (length <= 0 || !"yes".equals(tag(r, METADATA_KEY_HAS_AUDIO))) throw new IOException();
+    return length;
+  }
+
   void ingest(Context c, List<Uri> uris) throws Exception {
+    ingest(c, uris, false);
+  }
+
+  void ingest(Context c, List<Uri> uris, boolean ordered) throws Exception {
     if (!dir(c).mkdir()) throw new IOException();
     ContentResolver cr = c.getContentResolver();
     Map<Uri, String> names = new HashMap<>();
@@ -123,7 +137,7 @@ class Book {
       }
       names.put(u, name);
     }
-    uris.sort((a, b) -> Index.natural(names.get(a), names.get(b)));
+    if (!ordered) uris.sort((a, b) -> Index.natural(names.get(a), names.get(b)));
     fallback = names.get(uris.get(0));
     for (Uri u : uris) {
       String part = "part" + tracks.size();
@@ -137,10 +151,9 @@ class Book {
       MediaMetadataRetriever r = new MediaMetadataRetriever();
       try {
         r.setDataSource(f.getPath());
-        int length = Integer.parseInt(tag(r, METADATA_KEY_DURATION));
-        if (length <= 0
-            || length > Integer.MAX_VALUE - duration
-            || !"yes".equals(tag(r, METADATA_KEY_HAS_AUDIO))) throw new IOException();
+        int length = audioDuration(r);
+        if (length > Integer.MAX_VALUE - duration) throw new IOException();
+        sources.add(AudioFolder.source(u));
         String label = tag(r, METADATA_KEY_TITLE), album = tag(r, METADATA_KEY_ALBUM);
         title = Index.fill(title, uris.size() == 1 ? Index.fill(label, album) : album);
         author =

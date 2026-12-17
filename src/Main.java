@@ -18,6 +18,8 @@ import org.json.*;
 public class Main extends Activity {
   Player s;
   ThemedDialog openDialog;
+  CancellationSignal activeScan;
+  Uri pendingFolder;
   Look l;
   Book b;
   LinearLayout root, body;
@@ -39,6 +41,10 @@ public class Main extends Activity {
           s = ((Player.Link) binder).get();
           s.changed = Main.this::render;
           render();
+          if (pendingFolder != null) {
+            new FolderMenu(Main.this).scan(pendingFolder, true);
+            pendingFolder = null;
+          }
         }
 
         public void onServiceDisconnected(ComponentName name) {
@@ -66,6 +72,7 @@ public class Main extends Activity {
   }
 
   protected void onDestroy() {
+    if (activeScan != null) activeScan.cancel();
     getSharedPreferences("player", 0).unregisterOnSharedPreferenceChangeListener(themeListener);
     if (s != null) s.changed = null;
     if (openDialog != null) openDialog.dismiss();
@@ -238,6 +245,7 @@ public class Main extends Activity {
       label(body, "Choose a book or select several tracks\nto listen to them as one.", 16, l.muted);
       gap(body, 22);
       button(body, "＋    Add audiobook", true, this::pick);
+      button(body, folderLabel(), false, () -> new FolderMenu(this).show());
       gap(body, 10);
       label(body, "Private copy on this device  ·  No account", 13, l.muted);
       gap(body, 64);
@@ -583,8 +591,13 @@ public class Main extends Activity {
         });
   }
 
+  String folderLabel() {
+    return s.prefs.contains(AudioFolder.KEY) ? "Audiobook folder" : "Choose audiobook folder";
+  }
+
   void library() {
     ThemedDialog dialog = new ThemedDialog(this, "Library");
+    dialog.option(folderLabel(), false, null, () -> new FolderMenu(this).show());
     if (s.books.isEmpty()) dialog.message("Add an audiobook to start listening.");
     for (Book x : s.books) {
       dialog.book(
@@ -650,7 +663,14 @@ public class Main extends Activity {
 
   protected void onActivityResult(int request, int result, Intent intent) {
     super.onActivityResult(request, result, intent);
-    if (result != RESULT_OK || intent == null || request != 4) return;
+    if (result != RESULT_OK || intent == null) return;
+    if (request == AudioFolder.REQUEST && intent.getData() != null) {
+      Uri tree = intent.getData();
+      if (s == null) pendingFolder = tree;
+      else new FolderMenu(this).scan(tree, true);
+      return;
+    }
+    if (request != 4) return;
     ArrayList<Uri> files = new ArrayList<>();
     ClipData clip = intent.getClipData();
     if (clip != null) {
@@ -681,8 +701,26 @@ public class Main extends Activity {
   }
 
   void task(String text, Work work, String error) {
+    task(text, work, error, null);
+  }
+
+  void task(String text, Work work, String error, CancellationSignal scan) {
     ThemedDialog d = new ThemedDialog(this, text);
+    if (scan != null) {
+      activeScan = scan;
+      Runnable stop =
+          () -> {
+            scan.cancel();
+            if (activeScan == scan) {
+              activeScan = null;
+              setRequestedOrientation(-1);
+            }
+          };
+      d.action("Cancel", stop);
+      d.setOnCancelListener(dialog -> stop.run());
+    }
     d.busy();
+    if (scan != null) d.setCancelable(true);
     setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED);
     new Thread(
             () -> {
@@ -696,9 +734,11 @@ public class Main extends Activity {
               h.post(
                   () -> {
                     if (!isDestroyed()) {
+                      if (scan != null && activeScan != scan) return;
+                      activeScan = null;
                       d.dismiss();
-                      if (s != null) done.run();
                       setRequestedOrientation(-1);
+                      if (s != null && (scan == null || !scan.isCanceled())) done.run();
                     }
                   });
             })
@@ -709,7 +749,7 @@ public class Main extends Activity {
     HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
     c.setConnectTimeout(10000);
     c.setReadTimeout(12000);
-    c.setRequestProperty("User-Agent", "LSTN/1.0 (Android audiobook player)");
+    c.setRequestProperty("User-Agent", "LSTN/1.1 (Android audiobook player)");
     try (InputStream in = c.getInputStream();
         ByteArrayOutputStream out = new ByteArrayOutputStream()) {
       byte[] buf = new byte[8192];
