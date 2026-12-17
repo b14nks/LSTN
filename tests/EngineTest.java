@@ -8,6 +8,21 @@ class EngineTest {
   }
 
   public static void main(String[] args) throws Exception {
+    java.util.List<String> themes =
+        java.util.Arrays.asList("Frutiger Aero", "Paper", "Monochrome", "Ocean");
+    for (boolean dark : new boolean[] {false, true}) {
+      String device = dark ? "Monochrome" : "Paper";
+      for (String mode : new String[] {null, "", "Auto", "Unknown"}) {
+        check(device.equals(ThemePolicy.resolve(mode, "Ocean", dark, themes::contains)));
+      }
+      for (String preset : new String[] {null, "", "Unknown"}) {
+        check(device.equals(ThemePolicy.resolve("krnl", preset, dark, themes::contains)));
+      }
+      for (String choice : themes) {
+        check(choice.equals(ThemePolicy.resolve(choice, "Ocean", dark, themes::contains)));
+        check(choice.equals(ThemePolicy.resolve("krnl", choice, dark, themes::contains)));
+      }
+    }
     check(Index.seek(10000, -20000, 60000) == 0);
     check(Index.seek(55000, 20000, 60000) == 60000);
     check(Index.seek(20000, 20000, 60000) == 40000);

@@ -2,7 +2,7 @@
 
 An Android audiobook player for listening to your own files. No account required.
 
-[Download LSTN 0.2.1 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v0.2.1)
+[Download LSTN 0.2.2 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v0.2.2)
 
 ## Listening
 
@@ -14,6 +14,8 @@ Select one DRM-free audiobook or multiple tracks from the same book. LSTN sorts 
 - Play in the background and resume from the last saved position.
 
 ## Optional [KRNL](https://github.com/b14nks/KRNL) theme sync
+
+LSTN starts in Device mode with Paper in light mode and Monochrome in dark mode. Choose **Themes → Device** to restore these defaults. A manual preset stays selected when the device switches modes.
 
 Select **Themes → Follow KRNL**, then enable **Settings → Connections & data → LSTN → Sync theme** in KRNL 1.24.2 or newer in the same Android profile. Until the first sync, LSTN uses the device theme. If sharing pauses, it keeps the last preset. Choosing Device or any manual theme disables the receiver. Only preset names are shared, with no network access or listening data involved.
 
@@ -33,4 +35,4 @@ Run `./build.ps1` in PowerShell. The script expects the following folders under 
 - `android-15` with Android SDK Build Tools 35, including aapt, d8, zipalign and apksigner
 - `android-35/android.jar` from Android SDK Platform 35
 
-Use `./build.ps1 -VerifyOnly` to run the engine tests and check the unsigned APK. A full build generates a local debug key and a Windows user-encrypted password file on first use. Keep both files private. Your own builds require the same signing key for updates. The published preview uses a separate debug signing identity.
+Use `./build.ps1 -VerifyOnly` to run the engine tests and check the unsigned APK. A full build generates a local debug key and a Windows user-encrypted password file on first use. Keep both files private. Your own builds require the same signing key for updates. Published APKs retain the original debug signing certificate for update compatibility.

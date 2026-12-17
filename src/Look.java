@@ -53,17 +53,18 @@ final class Look {
     }
   }
 
+  static Look find(Context c, String n) {
+    for (Look look : palettes(c)) if (look.name.equals(n)) return look;
+    return null;
+  }
+
   static Look current(Context c) {
     android.content.SharedPreferences prefs = c.getSharedPreferences("player", 0);
-    String n = prefs.getString("theme", "Auto");
-    if (KrnlThemeReceiver.MODE.equals(n)) n = prefs.getString(KrnlThemeReceiver.LAST, "Auto");
-    if (n.equals("Auto"))
-      n =
-          (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                  == Configuration.UI_MODE_NIGHT_YES
-              ? "Monochrome"
-              : "Paper";
-    for (Look look : palettes(c)) if (look.name.equals(n)) return look;
-    return palettes(c)[0];
+    String mode = prefs.getString("theme", ThemePolicy.DEVICE);
+    String last = prefs.getString(KrnlThemeReceiver.LAST, null);
+    boolean dark =
+        (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+            == Configuration.UI_MODE_NIGHT_YES;
+    return find(c, ThemePolicy.resolve(mode, last, dark, name -> find(c, name) != null));
   }
 }

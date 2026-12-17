@@ -555,19 +555,21 @@ public class Main extends Activity {
     names[0] = "Device · Paper / Monochrome";
     names[1] = "Follow KRNL";
     for (int i = 0; i < palettes.length; i++) names[i + 2] = palettes[i].name;
-    String mode = s.prefs.getString("theme", "Auto");
-    int selected =
-        mode.equals("Auto")
-            ? 0
-            : mode.equals(KrnlThemeReceiver.MODE) ? 1 : Arrays.asList(names).indexOf(mode);
-    if (selected >= 0) names[selected] += "  ✓";
-    if (selected == 1) names[1] += " · " + s.prefs.getString(KrnlThemeReceiver.LAST, "Waiting");
+    String mode = s.prefs.getString("theme", ThemePolicy.DEVICE);
+    int selected = KrnlThemeReceiver.MODE.equals(mode) ? 1 : 0;
+    if (selected == 1) {
+      Look last = Look.find(this, s.prefs.getString(KrnlThemeReceiver.LAST, null));
+      names[1] += " · " + (last == null ? "Waiting" : last.name);
+    } else if (Look.find(this, mode) != null) {
+      selected = Arrays.asList(names).indexOf(mode);
+    }
+    names[selected] += "  ✓";
     choose(
         "KRNL themes",
         names,
         i -> {
           KrnlThemeReceiver.select(
-              this, i == 0 ? "Auto" : i == 1 ? KrnlThemeReceiver.MODE : palettes[i - 2].name);
+              this, i == 0 ? ThemePolicy.DEVICE : i == 1 ? KrnlThemeReceiver.MODE : palettes[i - 2].name);
           render();
           if (i == 1)
             s.toast("In KRNL, open Settings → Connections & data → LSTN and enable Sync theme.");
@@ -715,7 +717,7 @@ public class Main extends Activity {
     HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
     c.setConnectTimeout(10000);
     c.setReadTimeout(12000);
-    c.setRequestProperty("User-Agent", "LSTN/0.2.1 (Android audiobook player)");
+    c.setRequestProperty("User-Agent", "LSTN/0.2.2 (Android audiobook player)");
     try (InputStream in = c.getInputStream();
         ByteArrayOutputStream out = new ByteArrayOutputStream()) {
       byte[] buf = new byte[8192];
