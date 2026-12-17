@@ -17,6 +17,7 @@ import org.json.*;
 
 public class Main extends Activity {
   Player s;
+  ThemedDialog openDialog;
   Look l;
   Book b;
   LinearLayout root, body;
@@ -27,7 +28,10 @@ public class Main extends Activity {
   int tab;
   final SharedPreferences.OnSharedPreferenceChangeListener themeListener =
       (prefs, key) -> {
-        if (KrnlThemeReceiver.LAST.equals(key) && l != Look.current(this)) render();
+        if (KrnlThemeReceiver.LAST.equals(key)) {
+          if (l != Look.current(this)) render();
+          else if (openDialog != null) openDialog.restyle();
+        }
       };
   final ServiceConnection connection =
       new ServiceConnection() {
@@ -64,6 +68,7 @@ public class Main extends Activity {
   protected void onDestroy() {
     getSharedPreferences("player", 0).unregisterOnSharedPreferenceChangeListener(themeListener);
     if (s != null) s.changed = null;
+    if (openDialog != null) openDialog.dismiss();
     unbindService(connection);
     super.onDestroy();
   }
@@ -199,7 +204,9 @@ public class Main extends Activity {
 
   void render() {
     if (isDestroyed() || s == null) return;
+    Look previous = l;
     l = Look.current(this);
+    if (previous != l && openDialog != null) openDialog.restyle();
     b = s.book;
     bar = null;
     dragging = false;
@@ -341,17 +348,7 @@ public class Main extends Activity {
     play.setTextSize(17);
     button(controls, "+20 s", false, () -> s.skip(20000)).setTextSize(17);
     LinearLayout tools = row(body);
-    button(
-        tools,
-        s.speed + "×",
-        false,
-        () ->
-            choose(
-                "Playback speed",
-                new String[] {
-                  "0.5×", "0.75×", "1×", "1.1×", "1.25×", "1.5×", "1.75×", "2×", "2.5×", "3×"
-                },
-                i -> s.rate(new float[] {.5f, .75f, 1, 1.1f, 1.25f, 1.5f, 1.75f, 2, 2.5f, 3}[i])));
+    button(tools, s.speed + "×", false, this::playbackSpeed);
     button(
         tools,
         s.boost == 0 ? "Boost" : "+" + s.boost + " dB",
@@ -360,6 +357,8 @@ public class Main extends Activity {
             choose(
                 "Boost · Lower volume first",
                 new String[] {"Off", "+3 dB", "+6 dB", "+9 dB", "+12 dB"},
+                s.boost / 3,
+                null,
                 i -> {
                   s.boost = i * 3;
                   s.applyBoost();
@@ -383,6 +382,8 @@ public class Main extends Activity {
                       "45 min",
                       "60 min"
                     },
+                    s.sleepAt >= 0 ? 1 : s.deadline == 0 ? 0 : -1,
+                    null,
                     i -> {
                       s.sleepAt = -1;
                       s.deadline = 0;
@@ -520,33 +521,40 @@ public class Main extends Activity {
     void accept(String t);
   }
 
-  AlertDialog.Builder dialog(String title) {
-    return new AlertDialog.Builder(
-            this,
-            Color.valueOf(l.bg).luminance() > .45
-                ? android.R.style.Theme_Material_Light_Dialog_Alert
-                : android.R.style.Theme_Material_Dialog_Alert)
-        .setTitle(title);
+  void playbackSpeed() {
+    ThemedDialog dialog = new ThemedDialog(this, "Playback speed");
+    for (float rate : new float[] {.5f, .75f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f}) {
+      String label = rate == (int) rate ? (int) rate + "×" : rate + "×";
+      dialog.speed(label, s.speed == rate, () -> s.rate(rate));
+    }
+    dialog.action("Cancel", null);
+    dialog.show();
   }
 
   void choose(String title, String[] options, Choice fn) {
-    dialog(title).setItems(options, (d, i) -> fn.pick(i)).setNegativeButton("Cancel", null).show();
+    choose(title, options, -1, null, fn);
+  }
+
+  void choose(String title, String[] options, int selected, Look[] previews, Choice fn) {
+    ThemedDialog dialog = new ThemedDialog(this, title);
+    for (int i = 0; i < options.length; i++) {
+      int index = i;
+      Look preview = previews != null && i >= 2 ? previews[i - 2] : null;
+      TextView option = dialog.option(options[i], i == selected, preview, () -> fn.pick(index));
+      if (previews != null && i == 1 && selected == 1) {
+        dialog.onTheme(
+            l -> {
+              Look last = Look.find(this, s.prefs.getString(KrnlThemeReceiver.LAST, null));
+              option.setText(options[1] + " · " + (last == null ? "Waiting" : last.name));
+            });
+      }
+    }
+    dialog.action("Cancel", null);
+    dialog.show();
   }
 
   void input(String title, String text, String hint, Text fn) {
-    EditText edit = new EditText(this);
-    edit.setSingleLine();
-    edit.setText(text);
-    edit.setHint(hint);
-    edit.setTextColor(l.fg);
-    edit.setHintTextColor(l.muted);
-    edit.setBackgroundColor(l.panel);
-    edit.setPadding(dp(16), dp(16), dp(16), dp(16));
-    dialog(title)
-        .setView(edit)
-        .setPositiveButton("Save", (d, i) -> fn.accept(edit.getText().toString().trim()))
-        .setNegativeButton("Cancel", null)
-        .show();
+    new ThemedDialog(this, title).input(text, hint, "Save", fn::accept);
   }
 
   void themes() {
@@ -557,19 +565,18 @@ public class Main extends Activity {
     for (int i = 0; i < palettes.length; i++) names[i + 2] = palettes[i].name;
     String mode = s.prefs.getString("theme", ThemePolicy.DEVICE);
     int selected = KrnlThemeReceiver.MODE.equals(mode) ? 1 : 0;
-    if (selected == 1) {
-      Look last = Look.find(this, s.prefs.getString(KrnlThemeReceiver.LAST, null));
-      names[1] += " · " + (last == null ? "Waiting" : last.name);
-    } else if (Look.find(this, mode) != null) {
+    if (Look.find(this, mode) != null) {
       selected = Arrays.asList(names).indexOf(mode);
     }
-    names[selected] += "  ✓";
     choose(
         "KRNL themes",
         names,
+        selected,
+        palettes,
         i -> {
           KrnlThemeReceiver.select(
-              this, i == 0 ? ThemePolicy.DEVICE : i == 1 ? KrnlThemeReceiver.MODE : palettes[i - 2].name);
+              this,
+              i == 0 ? ThemePolicy.DEVICE : i == 1 ? KrnlThemeReceiver.MODE : palettes[i - 2].name);
           render();
           if (i == 1)
             s.toast("In KRNL, open Settings → Connections & data → LSTN and enable Sync theme.");
@@ -577,75 +584,59 @@ public class Main extends Activity {
   }
 
   void library() {
-    LinearLayout stack = column();
-    ScrollView view = new ScrollView(this);
-    view.addView(stack);
-    stack.setBackgroundColor(l.bg);
-    stack.setPadding(dp(10), dp(8), dp(10), dp(8));
-    AlertDialog d = dialog("Library").setView(view).setNegativeButton("Close", null).create();
-    button(
-        stack,
-        "＋ Add audiobook",
-        true,
-        () -> {
-          d.dismiss();
-          pick();
-        });
+    ThemedDialog dialog = new ThemedDialog(this, "Library");
+    if (s.books.isEmpty()) dialog.message("Add an audiobook to start listening.");
     for (Book x : s.books) {
-      LinearLayout r = row(stack);
-      button(
-          r,
-          x.name() + "\n" + percent(x) + "%   ·   " + time(x.duration),
-          false,
+      dialog.book(
+          x,
           () -> {
-            d.dismiss();
             tab = 0;
             if (x != b) s.select(x);
             else render();
-          });
-      TextView more =
-          button(
-              r,
-              "•••",
-              false,
-              () -> {
-                d.dismiss();
-                choose(
-                    x.name(),
-                    new String[] {"Edit title", "Edit author", "Remove from library"},
-                    i -> {
-                      if (i < 2)
-                        input(
-                            i == 0 ? "Book title" : "Author",
-                            i == 0 ? x.name() : x.author,
-                            "",
-                            value -> {
-                              if (i == 0) x.title = value;
-                              else x.author = value;
-                              s.save(x);
-                              render();
-                            });
-                      else
-                        dialog("Remove book?")
-                            .setMessage(
-                                "Deletes the private copy, bookmarks and history. Your original"
-                                    + " files stay in place.")
-                            .setNegativeButton("Cancel", null)
-                            .setPositiveButton(
-                                "Remove",
-                                (a, j) -> {
-                                  s.books.remove(x);
-                                  if (x == b) s.select(s.books.isEmpty() ? null : s.books.get(0));
-                                  s.prefs.edit().remove("book." + x.id).apply();
-                                  x.delete(this);
-                                  render();
-                                })
-                            .show();
-                    });
-              });
-      more.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
+          },
+          () -> bookOptions(x));
     }
-    d.show();
+    dialog.action("Close", null);
+    dialog.action("＋ Add book", this::pick);
+    dialog.show();
+  }
+
+  void bookOptions(Book x) {
+    choose(
+        x.name(),
+        new String[] {"Edit title", "Edit author", "Remove from library"},
+        i -> {
+          if (i < 2) {
+            input(
+                i == 0 ? "Book title" : "Author",
+                i == 0 ? x.name() : x.author,
+                i == 0 ? "Title" : "Author",
+                value -> {
+                  if (i == 0) x.title = value;
+                  else x.author = value;
+                  s.save(x);
+                  render();
+                });
+            return;
+          }
+          ThemedDialog dialog = new ThemedDialog(this, "Remove book?");
+          dialog.message(
+              "Remove “"
+                  + x.name()
+                  + "” and delete its private copy, bookmarks and history? Your original files stay"
+                  + " in place.");
+          dialog.action("Cancel", null);
+          dialog.action(
+              "Remove",
+              () -> {
+                s.books.remove(x);
+                if (x == b) s.select(s.books.isEmpty() ? null : s.books.get(0));
+                s.prefs.edit().remove("book." + x.id).apply();
+                x.delete(this);
+                render();
+              });
+          dialog.show();
+        });
   }
 
   void pick() {
@@ -690,7 +681,8 @@ public class Main extends Activity {
   }
 
   void task(String text, Work work, String error) {
-    AlertDialog d = dialog(text).setCancelable(false).show();
+    ThemedDialog d = new ThemedDialog(this, text);
+    d.busy();
     setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED);
     new Thread(
             () -> {
@@ -717,7 +709,7 @@ public class Main extends Activity {
     HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
     c.setConnectTimeout(10000);
     c.setReadTimeout(12000);
-    c.setRequestProperty("User-Agent", "LSTN/0.2.2 (Android audiobook player)");
+    c.setRequestProperty("User-Agent", "LSTN/1.0 (Android audiobook player)");
     try (InputStream in = c.getInputStream();
         ByteArrayOutputStream out = new ByteArrayOutputStream()) {
       byte[] buf = new byte[8192];
@@ -735,82 +727,73 @@ public class Main extends Activity {
   void search() {
     Book target = b;
     if (!Index.lookup(target.title, target.author, target.art(this).exists())) return;
-    EditText q = new EditText(this);
-    q.setSingleLine();
-    q.setText(target.name());
-    q.setTextColor(l.fg);
-    q.setBackgroundColor(l.panel);
-    q.setPadding(dp(16), dp(12), dp(16), dp(12));
-    dialog("Search Open Library")
-        .setMessage(
-            "Only the text below is sent when you search. Open Library sees your IP address."
-                + " Selecting a match fills missing fields and requests its cover only if yours is"
-                + " missing.")
-        .setView(q)
-        .setNegativeButton("Cancel", null)
-        .setPositiveButton(
-            "Search",
-            (a, i) -> {
-              String query = q.getText().toString().trim();
-              if (query.isEmpty()) return;
-              task(
-                  "Searching Open Library…",
-                  () -> {
-                    String url =
-                        "https://openlibrary.org/search.json?limit=12&fields=title,author_name,cover_i&q="
-                            + URLEncoder.encode(query, "UTF-8");
-                    JSONArray docs =
-                        new JSONObject(new String(fetch(url), "UTF-8")).getJSONArray("docs");
-                    ArrayList<String> rows = new ArrayList<>(),
-                        titles = new ArrayList<>(),
-                        authors = new ArrayList<>();
-                    ArrayList<Integer> covers = new ArrayList<>();
-                    for (int j = 0; j < docs.length(); j++) {
-                      JSONObject doc = docs.getJSONObject(j);
-                      JSONArray names = doc.optJSONArray("author_name");
-                      String title = doc.optString("title"),
-                          author = names == null ? "" : names.optString(0);
-                      int id = doc.optInt("cover_i");
-                      if ((target.title.isEmpty() && !title.isEmpty())
-                          || (target.author.isEmpty() && !author.isEmpty())
-                          || (!target.art(this).exists() && id > 0)) {
-                        rows.add(title + "\n" + author + (id > 0 ? "  ·  Cover" : ""));
-                        titles.add(title);
-                        authors.add(author);
-                        covers.add(id);
-                      }
-                    }
-                    return () -> {
-                      if (rows.isEmpty()) {
-                        s.toast("No matches with missing details found");
-                        return;
-                      }
-                      choose(
-                          "Select a match",
-                          rows.toArray(new String[0]),
-                          j -> {
-                            target.title = Index.fill(target.title, titles.get(j));
-                            target.author = Index.fill(target.author, authors.get(j));
-                            s.save(target);
-                            render();
-                            if (!target.art(this).exists() && covers.get(j) > 0)
-                              task(
-                                  "Saving cover…",
-                                  () -> {
-                                    if (!Book.cover(
-                                        target.art(this),
-                                        fetch(
-                                            "https://covers.openlibrary.org/b/id/"
-                                                + covers.get(j)
-                                                + "-L.jpg?default=false"))) throw new IOException();
-                                    return this::render;
-                                  },
-                                  "Cover unavailable. Saved text details.");
-                          });
-                    };
-                  },
-                  "Search unavailable. Check your connection or try later.");
-            })
-        .show();
+    ThemedDialog dialog = new ThemedDialog(this, "Search Open Library");
+    dialog.message(
+        "Only the text below is sent when you search. Open Library sees your IP address. Selecting"
+            + " a match fills missing fields and requests its cover only if yours is missing.");
+    dialog.input(
+        target.name(),
+        "Book title or author",
+        "Search",
+        query -> {
+          if (query.isEmpty()) return;
+          task(
+              "Searching Open Library…",
+              () -> {
+                String url =
+                    "https://openlibrary.org/search.json?limit=12&fields=title,author_name,cover_i&q="
+                        + URLEncoder.encode(query, "UTF-8");
+                JSONArray docs =
+                    new JSONObject(new String(fetch(url), "UTF-8")).getJSONArray("docs");
+                ArrayList<String> rows = new ArrayList<>(),
+                    titles = new ArrayList<>(),
+                    authors = new ArrayList<>();
+                ArrayList<Integer> covers = new ArrayList<>();
+                for (int j = 0; j < docs.length(); j++) {
+                  JSONObject doc = docs.getJSONObject(j);
+                  JSONArray names = doc.optJSONArray("author_name");
+                  String title = doc.optString("title"),
+                      author = names == null ? "" : names.optString(0);
+                  int id = doc.optInt("cover_i");
+                  if ((target.title.isEmpty() && !title.isEmpty())
+                      || (target.author.isEmpty() && !author.isEmpty())
+                      || (!target.art(this).exists() && id > 0)) {
+                    rows.add(title + "\n" + author + (id > 0 ? "  ·  Cover" : ""));
+                    titles.add(title);
+                    authors.add(author);
+                    covers.add(id);
+                  }
+                }
+                return () -> {
+                  if (rows.isEmpty()) {
+                    s.toast("No matches with missing details found");
+                    return;
+                  }
+                  choose(
+                      "Select a match",
+                      rows.toArray(new String[0]),
+                      j -> {
+                        target.title = Index.fill(target.title, titles.get(j));
+                        target.author = Index.fill(target.author, authors.get(j));
+                        s.save(target);
+                        render();
+                        if (!target.art(this).exists() && covers.get(j) > 0)
+                          task(
+                              "Saving cover…",
+                              () -> {
+                                if (!Book.cover(
+                                    target.art(this),
+                                    fetch(
+                                        "https://covers.openlibrary.org/b/id/"
+                                            + covers.get(j)
+                                            + "-L.jpg?default=false"))) throw new IOException();
+                                return this::render;
+                              },
+                              "Cover unavailable. Saved text details.");
+                      });
+                };
+              },
+              "Search unavailable. Check your connection or try later.");
+        });
   }
 }

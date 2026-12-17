@@ -2,7 +2,7 @@
 
 An Android audiobook player for listening to your own files. No account required.
 
-[Download LSTN 0.2.2 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v0.2.2)
+[Download LSTN 1.0 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v1.0)
 
 ## Listening
 
@@ -14,6 +14,8 @@ Select one DRM-free audiobook or multiple tracks from the same book. LSTN sorts 
 - Play in the background and resume from the last saved position.
 
 ## Optional [KRNL](https://github.com/b14nks/KRNL) theme sync
+
+In-app menus, editors and confirmation dialogs follow the active theme. The Android file picker uses its system appearance.
 
 LSTN starts in Device mode with Paper in light mode and Monochrome in dark mode. Choose **Themes → Device** to restore these defaults. A manual preset stays selected when the device switches modes.
 
