@@ -715,7 +715,7 @@ public class Main extends Activity {
     HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
     c.setConnectTimeout(10000);
     c.setReadTimeout(12000);
-    c.setRequestProperty("User-Agent", "LSTN/0.2 (Android audiobook player)");
+    c.setRequestProperty("User-Agent", "LSTN/0.2.1 (Android audiobook player)");
     try (InputStream in = c.getInputStream();
         ByteArrayOutputStream out = new ByteArrayOutputStream()) {
       byte[] buf = new byte[8192];

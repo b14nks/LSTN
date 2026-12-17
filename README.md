@@ -2,7 +2,7 @@
 
 An Android audiobook player for listening to your own files. No account required.
 
-[Download LSTN 0.2 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v0.2)
+[Download LSTN 0.2.1 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v0.2.1)
 
 ## Listening
 
@@ -15,7 +15,7 @@ Select one DRM-free audiobook or multiple tracks from the same book. LSTN sorts 
 
 ## Optional [KRNL](https://github.com/b14nks/KRNL) theme sync
 
-In 0.2, select **Themes → Follow KRNL**, then enable **Settings → Connections & data → LSTN → Sync theme** in KRNL 1.24.2 or newer in the same Android profile. Until the first sync, LSTN uses the device theme. If sharing pauses, it keeps the last preset. Choosing Device or any manual theme disables the receiver. Only preset names are shared, with no network access or listening data involved.
+Select **Themes → Follow KRNL**, then enable **Settings → Connections & data → LSTN → Sync theme** in KRNL 1.24.2 or newer in the same Android profile. Until the first sync, LSTN uses the device theme. If sharing pauses, it keeps the last preset. Choosing Device or any manual theme disables the receiver. Only preset names are shared, with no network access or listening data involved.
 
 ## Storage and privacy
 
