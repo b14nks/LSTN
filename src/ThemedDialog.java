@@ -223,6 +223,13 @@ final class ThemedDialog extends Dialog {
     return t;
   }
 
+  void folderActions(Runnable rescan, Runnable manage) {
+    LinearLayout row = host.row(content);
+    control(row, "Rescan folder", false, rescan);
+    control(row, "Manage folder", false, manage);
+    host.gap(content, 6);
+  }
+
   void book(Book book, Runnable open, Runnable more) {
     LinearLayout row = host.row(content);
     TextView title =

@@ -245,7 +245,9 @@ public class Main extends Activity {
       label(body, "Choose a book or select several tracks\nto listen to them as one.", 16, l.muted);
       gap(body, 22);
       button(body, "＋    Add audiobook", true, this::pick);
-      button(body, folderLabel(), false, () -> new FolderMenu(this).show());
+      FolderMenu folder = new FolderMenu(this);
+      if (folder.hasFolder()) button(body, "Rescan folder", false, folder::rescan);
+      button(body, folder.hasFolder() ? "Manage folder" : "Choose audiobook folder", false, folder::show);
       gap(body, 10);
       label(body, "Private copy on this device  ·  No account", 13, l.muted);
       gap(body, 64);
@@ -591,13 +593,11 @@ public class Main extends Activity {
         });
   }
 
-  String folderLabel() {
-    return s.prefs.contains(AudioFolder.KEY) ? "Audiobook folder" : "Choose audiobook folder";
-  }
-
   void library() {
     ThemedDialog dialog = new ThemedDialog(this, "Library");
-    dialog.option(folderLabel(), false, null, () -> new FolderMenu(this).show());
+    FolderMenu folder = new FolderMenu(this);
+    if (folder.hasFolder()) dialog.folderActions(folder::rescan, folder::show);
+    else dialog.option("Choose audiobook folder", false, null, folder::show);
     if (s.books.isEmpty()) dialog.message("Add an audiobook to start listening.");
     for (Book x : s.books) {
       dialog.book(
@@ -749,7 +749,7 @@ public class Main extends Activity {
     HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
     c.setConnectTimeout(10000);
     c.setReadTimeout(12000);
-    c.setRequestProperty("User-Agent", "LSTN/1.1 (Android audiobook player)");
+    c.setRequestProperty("User-Agent", "LSTN/1.1.1 (Android audiobook player)");
     try (InputStream in = c.getInputStream();
         ByteArrayOutputStream out = new ByteArrayOutputStream()) {
       byte[] buf = new byte[8192];

@@ -20,6 +20,15 @@ final class FolderMenu {
     saved = uri == null ? null : Uri.parse(uri);
   }
 
+  boolean hasFolder() {
+    return saved != null;
+  }
+
+  void rescan() {
+    if (hasFolder()) scan(saved, false);
+    else pick();
+  }
+
   void show() {
     if (saved == null) {
       pick();
@@ -29,7 +38,7 @@ final class FolderMenu {
     d.message(
         prefs.getString(AudioFolder.NAME, "Selected folder")
             + "\nScans include subfolders. Only selected audio is copied.");
-    d.option("Scan for new audio", false, null, () -> scan(saved, false));
+    d.option("Rescan folder", false, null, this::rescan);
     d.option("Choose another folder", false, null, this::pick);
     d.option(
         "Forget folder",
