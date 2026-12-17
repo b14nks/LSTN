@@ -1,0 +1,36 @@
+# LSTN
+
+An Android audiobook player for listening to your own files. No account required.
+
+[Download LSTN 0.2 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v0.2)
+
+## Listening
+
+Select one DRM-free audiobook or multiple tracks from the same book. LSTN sorts tracks by filename, copies them into private storage and remembers your place. Keep the originals. Removing a book deletes its private copy, bookmarks and history.
+
+- Skip 20 seconds in either direction or jump to a chapter or bookmark.
+- Adjust playback from 0.5× to 3× and boost quiet recordings by up to 12 dB on supported devices.
+- Set the sleep timer for a fixed duration or the end of the current chapter.
+- Play in the background and resume from the last saved position.
+
+## Optional [KRNL](https://github.com/b14nks/KRNL) theme sync
+
+In 0.2, select **Themes → Follow KRNL**, then enable **Settings → Connections & data → LSTN → Sync theme** in KRNL 1.24.2 or newer in the same Android profile. Until the first sync, LSTN uses the device theme. If sharing pauses, it keeps the last preset. Choosing Device or any manual theme disables the receiver. Only preset names are shared, with no network access or listening data involved.
+
+## Storage and privacy
+
+LSTN has no analytics or automatic web lookups and disables Android cloud backup. System audio controls receive playback position and duration but no book title. A cloud-backed document provider may access its own network.
+
+Tap a chapter, bookmark or history row to jump. History holds the last 100 starts and pre-jump positions per book. Speed persists. Boost resets when the playback service exits. Chapters come from track boundaries, MP4 chpl, QuickTime chapter tracks and basic ID3 CHAP frames. Add manual markers for unrecognized files. Codec and boost support depend on Android and the device.
+
+Use Library · ••• to edit details. Open Library search appears when title, author or cover is missing. Review the editable query before sending. A selected result fills blanks only. Search sends the query and cover downloads send a cover ID. The provider also sees your IP.
+
+## Build on Windows
+
+Run `./build.ps1` in PowerShell. The script expects the following folders under `../.tools` or a directory supplied with `-Tools`.
+
+- `jdk17*/bin` with JDK 17
+- `android-15` with Android SDK Build Tools 35, including aapt, d8, zipalign and apksigner
+- `android-35/android.jar` from Android SDK Platform 35
+
+Use `./build.ps1 -VerifyOnly` to run the engine tests and check the unsigned APK. A full build generates a local debug key and a Windows user-encrypted password file on first use. Keep both files private. Your own builds require the same signing key for updates. The published preview uses a separate debug signing identity.
