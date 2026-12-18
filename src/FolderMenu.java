@@ -230,14 +230,14 @@ final class FolderMenu {
             for (Book book : added) batch.putString("book." + book.id, book.data());
             batch.apply();
             host.s.books.addAll(0, added);
-            if (host.s.playing) host.render();
+            if (host.s.playing) host.library();
             else {
+              host.browsing = added.size() > 1;
               host.tab = 0;
               host.s.select(added.get(0));
             }
             if (added.size() < count)
               host.s.toast((count - added.size()) + " files could not be imported.");
-            if (added.size() > 1 || host.s.playing) host.library();
           };
         },
         "Could not import audio. Check free space and folder access.");

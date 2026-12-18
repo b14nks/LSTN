@@ -15,7 +15,8 @@ import java.util.function.Consumer;
 /** One themed surface for LSTN menus, forms, confirmations and busy states. */
 final class ThemedDialog extends Dialog {
   private final Main host;
-  private final LinearLayout content, actions;
+  private final LinearLayout content, actions, card;
+  private final ScrollView scroll;
   private final ArrayList<Consumer<Look>> styles = new ArrayList<>();
   private EditText field;
   private TextView submit;
@@ -30,7 +31,8 @@ final class ThemedDialog extends Dialog {
     window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
     window.setDimAmount(.60f);
     window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-    LinearLayout card = host.column();
+    window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+    card = host.column();
     int inset = host.dp(16);
     card.setPadding(inset, inset, inset, inset);
     TextView heading = host.label(card, title, 20, host.l.fg);
@@ -42,7 +44,7 @@ final class ThemedDialog extends Dialog {
     View divider = new View(host);
     card.addView(divider, -1, host.dp(1));
     host.gap(card, 6);
-    ScrollView scroll = new ScrollView(host);
+    scroll = new ScrollView(host);
     scroll.setVerticalScrollBarEnabled(false);
     content = host.column();
     scroll.addView(content);
@@ -62,10 +64,10 @@ final class ThemedDialog extends Dialog {
           if (Build.VERSION.SDK_INT >= 29) scroll.setEdgeEffectColor(l.accent);
         });
     LinearLayout frame = host.column();
-    frame.setPadding(0, host.dp(12), 0, host.dp(12));
+    frame.setPadding(0, host.dp(22), 0, host.dp(6));
     frame.addView(card, -1, -2);
     setContentView(frame);
-    int width = host.dp(Math.min(440, host.getResources().getConfiguration().screenWidthDp - 32));
+    int width = host.dp(Math.min(500, host.getResources().getConfiguration().screenWidthDp - 16));
     window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
   }
 
@@ -223,27 +225,20 @@ final class ThemedDialog extends Dialog {
     return t;
   }
 
-  void folderActions(Runnable rescan, Runnable manage) {
-    LinearLayout row = host.row(content);
-    control(row, "Rescan folder", false, rescan);
-    control(row, "Manage folder", false, manage);
-    host.gap(content, 6);
+  LinearLayout tabs() {
+    LinearLayout row = new LinearLayout(host);
+    card.addView(row, card.indexOfChild(scroll), new LinearLayout.LayoutParams(-1, -2));
+    return row;
   }
 
-  void book(Book book, Runnable open, Runnable more) {
-    LinearLayout row = host.row(content);
-    TextView title =
-        control(
-            row,
-            book.name() + "\n" + host.percent(book) + "%   ·   " + host.time(book.duration),
-            false,
-            open);
-    title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-    title.setPadding(host.dp(10), host.dp(10), host.dp(10), host.dp(10));
-    styles.add(l -> title.setTextColor(book == host.b ? l.secondary : l.fg));
-    TextView menu = control(row, "•••", false, more);
-    menu.setContentDescription("Options for " + book.name());
-    menu.setLayoutParams(new LinearLayout.LayoutParams(host.dp(48), host.dp(48)));
+  LinearLayout section() {
+    LinearLayout container = host.column();
+    content.addView(container, -1, -2);
+    return container;
+  }
+
+  void scrollTop() {
+    scroll.scrollTo(0, 0);
   }
 
   void input(String value, String hint, String button, Consumer<String> accept) {

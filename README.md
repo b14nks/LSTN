@@ -2,26 +2,27 @@
 
 An Android audiobook player for listening to your own files. No account required.
 
-[Download LSTN 1.1.1 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v1.1.1)
+[Download LSTN 1.2 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v1.2)
 
 ## Listening
 
-Select one DRM-free audiobook or multiple tracks from the same book. LSTN sorts tracks by filename, copies them into private storage and remembers your place. Keep the originals. Removing a book deletes its private copy, bookmarks and history.
+In **Library**, tap **Add book**. Select one DRM-free audiobook or multiple tracks from the same book. LSTN sorts tracks by filename, copies them into private storage and remembers your place. Keep the originals. Removing a book deletes its private copy, bookmarks and history.
 
-- Skip 20 seconds in either direction or jump to a chapter or bookmark.
-- Adjust playback from 0.5× to 3× and boost quiet recordings by up to 12 dB on supported devices.
-- Set the sleep timer for a fixed duration or the end of the current chapter.
-- Play in the background and resume from the last saved position.
+- Tap a book to open the player. Skip 20 seconds in either direction or tap the chapter name to browse chapters.
+- Open **Audio** to set speed from 0.5× to 3× or boost quiet recordings by up to 12 dB on supported devices.
+- Use **Sleep** for a fixed duration or the end of the current chapter.
+- Tap **Bookmark** to save a position. Open **Contents** for chapters, bookmarks and listening history.
+- Tap **Library** to browse while listening. The mini-player lets you play, pause, seek or bookmark. Tap its title to return to the full player. Playback also continues in the background.
 
 ## Audiobook folder
 
-Open **Library → Choose audiobook folder** and select a folder in Android. LSTN requests read access to that folder and its subfolders. Scanning checks for audio and a usable duration. Review the relative paths and durations, select files, then choose separate books or combine tracks in the order shown. Importing creates private copies and requires enough device storage. A cloud document provider may download files during a scan.
+Open **Library → Folder** and select a folder in Android. LSTN requests read access to that folder and its subfolders. Scanning checks for audio and a usable duration. Review the relative paths and durations, select files, then choose separate books or combine tracks in the order shown. Importing creates private copies and requires enough device storage. A cloud document provider may download files during a scan.
 
-Tap **Library → Rescan folder** to check for new audio. When your library is empty, the same button appears on the player screen. Scans run only on request. LSTN remembers the selected folder when the provider allows it and uses local fingerprints of document IDs to skip files imported since version 1.1. Older imports or files moved to another provider can appear again. **Manage folder → Forget folder** releases saved access and keeps imported books and listening progress.
+Tap **Library → Rescan** to check for new audio. Scans run only on request. LSTN remembers the selected folder when the provider allows it and uses local fingerprints of document IDs to skip files imported since version 1.1. Older imports or files moved to another provider can appear again. Tap the folder icon beside **Rescan** to manage access. **Forget folder** releases saved access and keeps imported books and listening progress.
 
 ## Optional [KRNL](https://github.com/b14nks/KRNL) theme sync
 
-In-app menus, editors and confirmation dialogs follow the active theme. The Android file picker uses its system appearance.
+Open the top-right **⋯** menu to change themes. In-app menus, editors and confirmation dialogs follow the active theme. The Android file picker uses its system appearance.
 
 LSTN starts in Device mode with Paper in light mode and Monochrome in dark mode. Choose **Themes → Device** to restore these defaults. A manual preset stays selected when the device switches modes.
 
@@ -33,7 +34,7 @@ LSTN has no analytics or automatic web lookups and disables Android cloud backup
 
 Tap a chapter, bookmark or history row to jump. History holds the last 100 starts and pre-jump positions per book. Speed persists. Boost resets when the playback service exits. Chapters come from track boundaries, MP4 chpl, QuickTime chapter tracks and basic ID3 CHAP frames. Add manual markers for unrecognized files. Codec and boost support depend on Android and the device.
 
-Use Library · ••• to edit details. Open Library search appears when title, author or cover is missing. Review the editable query before sending. A selected result fills blanks only. Search sends the query and cover downloads send a cover ID. The provider also sees your IP.
+Tap **⋯** beside a book in the library to edit its details. Open Library search appears when title, author or cover is missing. Review the editable query before sending. A selected result fills blanks only. Search sends the query and cover downloads send a cover ID. The provider also sees your IP.
 
 ## Build on Windows
 
