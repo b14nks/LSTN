@@ -35,7 +35,7 @@ final class Controls {
     sw.setOnCheckedChangeListener(
         (v, on) -> {
           h.feedback(v);
-          p.prefs.edit().putBoolean(key, on).apply();
+          p.toggleOption(key, on);
           if (changed != null) changed.run();
         });
     parent.addView(sw, -1, -2);
@@ -81,7 +81,19 @@ final class Controls {
 
   void audio() {
     ThemedDialog d = new ThemedDialog(h, "Audio");
-    LinearLayout c = d.section(), line = h.row(c);
+    if (p.book != null)
+      d.option(
+          p.personalized()
+              ? "This book only   \u00b7   Use defaults"
+              : "Defaults   \u00b7   Customize this book",
+          false,
+          null,
+          () -> {
+            p.customize(!p.personalized());
+            audio();
+          });
+    LinearLayout c = d.section();
+    LinearLayout line = h.row(c);
     SeekBar[] slider = new SeekBar[1];
     Runnable apply = () -> p.rate((10 + slider[0].getProgress()) / 20f);
     TextView minus =
@@ -141,6 +153,10 @@ final class Controls {
         n -> {
           p.boost = n * 3;
           p.applyBoost();
+          if (p.personalized()) {
+            p.book.gain = p.boost;
+            p.save();
+          } else p.prefs.edit().putInt("gain", p.boost).apply();
           h.render();
           if (p.boost != n * 3) {
             d.dismiss();
@@ -152,6 +168,11 @@ final class Controls {
     h.divider(c);
     toggle(c, "rewind", "Smart rewind", null);
     toggle(c, "silence", "Skip silence", p::analyze);
+    d.option(
+        "Skip intervals   -" + p.seconds(false) + "s   +" + p.seconds(true) + "s",
+        false,
+        null,
+        h.extra::intervals);
     d.action("Done", null);
     d.show();
   }

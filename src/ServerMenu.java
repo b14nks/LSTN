@@ -83,6 +83,7 @@ final class ServerMenu {
   }
 
   HttpURLConnection connection(String path) throws Exception {
+    if (host.s.enabled("offline")) throw new IOException();
     HttpURLConnection c = (HttpURLConnection) new URL(base + "/api/" + path).openConnection();
     c.setInstanceFollowRedirects(false);
     c.setUseCaches(false);

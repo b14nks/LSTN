@@ -3,6 +3,7 @@ package local.lstn;
 import java.util.*;
 
 enum LibraryOrder {
+  SERIES("Series order"),
   PLAYED("Recently played"),
   ADDED("Recently added"),
   TITLE("Title (A–Z)"),
@@ -23,6 +24,12 @@ enum LibraryOrder {
     Comparator<Book> title = (a, b) -> Index.natural(a.name(), b.name());
     Comparator<Book> by;
     switch (this) {
+      case SERIES:
+        by =
+            Comparator.comparing((Book x) -> x.series.isEmpty())
+                .thenComparing(x -> x.series, String.CASE_INSENSITIVE_ORDER)
+                .thenComparingDouble(Book::ordinal);
+        break;
       case PLAYED:
         by = Comparator.comparingLong((Book b) -> b.playedAt).reversed();
         break;

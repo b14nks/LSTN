@@ -8,7 +8,10 @@ final class SkipIcon extends Drawable {
   private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final boolean forward;
 
-  SkipIcon(int color, boolean forward) {
+  final int seconds;
+
+  SkipIcon(int color, boolean forward, int seconds) {
+    this.seconds = seconds;
     this.forward = forward;
     paint.setColor(color);
     paint.setStrokeCap(Paint.Cap.ROUND);
@@ -32,7 +35,7 @@ final class SkipIcon extends Drawable {
     canvas.drawLine(16, 6.5f, 21, 11, paint);
     canvas.restore();
     paint.setStyle(Paint.Style.FILL);
-    canvas.drawText("20", 20, 27, paint);
+    canvas.drawText("" + seconds, 20, 27, paint);
     canvas.restore();
   }
 

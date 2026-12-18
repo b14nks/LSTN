@@ -54,6 +54,10 @@ public class HomeWidget extends AppWidgetProvider {
           shelf ? "LSTN   /   Recent books" : current == null ? "LSTN" : current.name());
       v.setOnClickPendingIntent(
           R.id.heading, open(c, shelf || current == null ? null : current.id));
+      SharedPreferences pref = c.getSharedPreferences("player", 0);
+      int back = current != null && current.custom ? current.back : pref.getInt("back", 20),
+          forward =
+              current != null && current.custom ? current.forward : pref.getInt("forward", 20);
       int[] buttons = {R.id.first, R.id.second, R.id.third};
       List<Book> ordered = shelf ? LibraryOrder.PLAYED.sorted(books) : books;
       for (int n = 0; n < 3; n++) {
@@ -69,7 +73,8 @@ public class HomeWidget extends AppWidgetProvider {
           v.setTextViewText(id, b.name());
           v.setOnClickPendingIntent(id, open(c, b.id));
         } else {
-          v.setTextViewText(id, new String[] {"−20", playing ? "Pause" : "Play", "+20"}[n]);
+          v.setTextViewText(
+              id, new String[] {"−" + back, playing ? "Pause" : "Play", "+" + forward}[n]);
           v.setOnClickPendingIntent(
               id,
               current == null

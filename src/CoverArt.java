@@ -30,7 +30,7 @@ final class CoverArt {
   View view(Context context, Book book, Look look, boolean small) {
     File file = book.art(context);
     Bitmap bitmap = null;
-    if (file.exists()) {
+    if (!book.generated && file.exists()) {
       if (small) {
         bitmap = thumbs.get(book.id);
         if (bitmap == null) {

@@ -2,13 +2,40 @@
 
 An Android audiobook player for listening to your own files. No account required.
 
-[Download LSTN 1.5 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v1.5)
+[Download LSTN 1.6 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v1.6)
+
+## New in 1.6
+
+### Playback
+
+- In **Audio**, choose **Customize this book** before adjusting speed, boost, smart rewind, silence skipping or either skip interval (1 to 99 seconds). **Use defaults** returns to shared settings. Boost is remembered, so check your device volume before playing.
+- Tap the percentage and remaining time to switch to an estimated finish time at the current speed. Pauses and skipped silence can change the estimate.
+- Under **Settings / Playback**, choose the four player shortcuts. The original actions stay available in **More / Player tools**. **Lock seeking** prevents jumps, skips and scrubbing until you unlock or switch books.
+- Optional cover gestures use a double-tap on the left or right third to skip, or the middle to play or pause. With fine seeking enabled, drag upward while scrubbing to reduce sensitivity.
+- Under **Settings / Sleep**, enable the resume prompt and choose a rewind interval (1 to 120 minutes). After a timer expires, choose where it stopped, where it started, the last chapter start or the rewind interval. Dismiss to keep the saved position. Recovery is off by default.
+
+### Library
+
+- Use the book menu to queue a book. **More / Up next** lets you play, move or remove entries. Finished books leave the queue. Optional autoplay advances on natural completion only when no sleep timer is active.
+- Add a series name and decimal number such as 1.5 under **Edit book details**. Group by series for numeric order. Up next suggests the next numbered, unfinished book in the series.
+- Long-press a book to select several and change status, author, narrator, series or collections together. Find collections in **Sort & filter**. A collection disappears when empty.
+- **Cover artwork** offers the saved cover, a local image via the details editor, a theme-generated design or a fresh extraction from the audio. Extracting embedded artwork replaces the saved image.
+- Enable the compact list in Appearance. Under **Settings / Library**, check storage per book and enable swipes. Swipe right on a book to play, left for its menu or up on the mini-player title to expand.
+- Manual imports warn about matching document IDs or file sizes. Equal sizes alone do not prove a duplicate. You can continue or disable warnings in Library settings.
+
+### Bookmarks and privacy
+
+- **More / Bookmarks** searches titles, categories and notes across books. Rename categories, choose theme colors, or export all notes as Markdown or plain text. Optional previews pause playback and play up to eight seconds of the track without moving your saved position.
+- **Settings / Privacy** offers private listening for the current service session. It suspends history, statistics and sleep recovery records. Progress and recent sorting still update. Lock screen titles are hidden by default.
+- Offline-only mode blocks Open Library and Audiobookshelf requests in LSTN. The Android picker and cloud document providers can still use the network.
+- **Local backup and restore** writes settings and book records including notes and listening history. A blank password creates a readable file. A password encrypts it with AES-256-GCM and a salted PBKDF2-HMAC-SHA256 key (600,000 iterations). Keep the password separately. Backups are limited to 16 MiB.
+- Keep your original audio and cover files. Restore matches existing books by duration and track layout plus identity, source or original filename. Reimport audio first on a new device. Review matches before replacing records and preferences. Ambiguous and missing matches are skipped. Folder grants, Android Auto permission, notification visibility and server credentials stay outside the backup.
 
 ## Listening
 
 In **Library**, tap **+** to add a book. Select one DRM-free audiobook or multiple tracks from the same book. LSTN sorts tracks by filename, copies them into private storage and remembers your place. Keep the originals. Removing a book deletes its private copy, bookmarks and history.
 
-- Tap a book to open the player. Use the outer arrows to change chapters, skip 20 seconds in either direction or tap the chapter name to browse chapters. For books with multiple chapters, the slider starts in **Chapter** mode. Tap **Chapter** or **Book** beside the chapter name to switch the seek range. Remaining times account for playback speed.
+- Tap a book to open the player. Use the outer arrows to change chapters, skip in either direction (20 seconds by default) or tap the chapter name to browse chapters. For books with multiple chapters, the slider starts in **Chapter** mode. Tap **Chapter** or **Book** beside the chapter name to switch the seek range. Remaining times account for playback speed.
 - Open **Audio** to set speed from 0.5× to 3× or boost quiet recordings by up to 12 dB on supported devices.
 - Use **Sleep** for a preset, custom minutes or the end of the current chapter. The ring around the moon tracks the countdown.
 - Tap **Bookmark** once to save a position. Tap **Edit note** in the confirmation or use the pencil beside a saved bookmark later. Open **Contents** for chapters, bookmarks and listening history.
@@ -18,7 +45,7 @@ In **Library**, tap **+** to add a book. Select one DRM-free audiobook or multip
 
 - **Audio → Smart rewind** goes back 2 seconds after a 5-second pause, 5 seconds after 30 seconds, 10 seconds after 5 minutes and 15 seconds after an hour. Explicit seeks cancel rewind for the next start.
 - **Audio → Skip silence** detects quiet stretches of at least 1.4 seconds in local audio, leaving space around speech and chapters. It uses extra battery and depends on device codecs. It never uses the microphone.
-- Tap **Undo** within six seconds of a jump, seek or 20-second skip to return to your previous position.
+- Tap **Undo** within six seconds of a jump, seek or skip to return to your previous position.
 - **Sleep** offers a 15-second fade and an optional shake gesture on devices with an accelerometer. Shake twice within 30 seconds before or after the timer stops playback to start another 10 minutes. Motion detection with the screen off depends on the device.
 - **Edit note → Category** labels bookmarks as Favorite, Quote, Note or Revisit. Filter them under **Contents → Bookmarks**.
 - **⋯ → Listening statistics** shows playback time for books in your library, the current finished count and a comparison of the last seven days with the previous seven. Tap a day to see its listening time. Streaks and author totals use the local records still available. Under **Settings → Privacy**, you can pause history and statistics independently. Resetting time preserves positions and history.
@@ -44,7 +71,7 @@ Use **Sort & filter → Switch to grid** for a cover grid. Choose two or three c
 
 ## Widgets and connections
 
-Add **Now playing** or **Recent books** from Android’s widget picker. Widgets display titles on the home screen. Tap a title to open the book. Now playing also controls playback and 20-second skips.
+Add **Now playing** or **Recent books** from Android’s widget picker. Widgets display titles on the home screen. Tap a title to open the book. Now playing also controls playback and the configured skips.
 
 **⋯ → Settings → Connections → Android Auto** is off by default. Enable it to share titles and authors with Android Auto and allow browse, play and search controls. Reconnect the car after enabling. Android Auto may restrict apps installed outside Google Play.
 

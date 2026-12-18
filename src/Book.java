@@ -15,6 +15,49 @@ import org.json.*;
 class Book {
   String id = UUID.randomUUID().toString(), title = "", author = "", fallback;
   int duration, pos;
+  String number = "";
+  final Set<String> collections = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+  boolean custom, rewind, silence, generated;
+  float rate = 1;
+  int gain, back = 20, forward = 20, timerStart = -1, timerStop = -1;
+  long queued;
+
+  String display() {
+    return number.isEmpty() ? name() : "#" + number + "  " + name();
+  }
+
+  double ordinal() {
+    return number.isEmpty() ? Double.MAX_VALUE : Double.parseDouble(number);
+  }
+
+  static String number(String value) {
+    if (!value.matches("[0-9]{1,6}([.][0-9]{1,6})?")) return "";
+    return new java.math.BigDecimal(value).stripTrailingZeros().toPlainString();
+  }
+
+  int interval(boolean ahead) {
+    return ahead ? forward : back;
+  }
+
+  static int seconds(int n) {
+    return Math.max(1, Math.min(99, n));
+  }
+
+  static Book next(List<Book> books, Book current, boolean seriesOnly) {
+    Book result = null;
+    for (Book x : books) {
+      if (x == current || x.status() == Status.FINISHED) continue;
+      if (seriesOnly) {
+        if (current.series.isEmpty()
+            || !current.series.equalsIgnoreCase(x.series)
+            || x.number.isEmpty()
+            || current.ordinal() >= x.ordinal()) continue;
+        if (result == null || result.ordinal() > x.ordinal()) result = x;
+      } else if (x.queued > 0 && (result == null || x.queued < result.queued)) result = x;
+    }
+    return result;
+  }
+
   long addedAt, playedAt, pausedAt, listened;
   final TreeMap<String, Long> days = new TreeMap<>();
   String series = "", narrator = "", remote = "";
@@ -109,6 +152,21 @@ class Book {
     title = j.getString("title");
     fallback = j.getString("fallback");
     author = j.getString("author");
+    number = number(j.optString("number", ""));
+    JSONArray shelves = j.optJSONArray("collections");
+    if (shelves != null)
+      for (int i = 0; i < shelves.length(); i++) collections.add(shelves.getString(i));
+    custom = j.optBoolean("custom");
+    rewind = j.optBoolean("rewind");
+    silence = j.optBoolean("silence");
+    generated = j.optBoolean("generated");
+    rate = (float) Math.max(.5, Math.min(3, j.optDouble("rate", 1)));
+    gain = Math.max(0, Math.min(12, j.optInt("gain")));
+    back = seconds(j.optInt("back", 20));
+    forward = seconds(j.optInt("forward", 20));
+    queued = j.optLong("queued");
+    timerStart = j.optInt("timerStart", -1);
+    timerStop = j.optInt("timerStop", -1);
     series = j.optString("series", "");
     narrator = j.optString("narrator", "");
     remote = j.optString("remote", "");
@@ -154,6 +212,19 @@ class Book {
     try {
       return new JSONObject()
           .put("id", id)
+          .put("number", number)
+          .put("collections", new JSONArray(collections))
+          .put("custom", custom)
+          .put("rewind", rewind)
+          .put("silence", silence)
+          .put("generated", generated)
+          .put("rate", rate)
+          .put("gain", gain)
+          .put("back", back)
+          .put("forward", forward)
+          .put("queued", queued)
+          .put("timerStart", timerStart)
+          .put("timerStop", timerStop)
           .put("title", title)
           .put("fallback", fallback)
           .put("author", author)

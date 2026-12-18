@@ -205,6 +205,10 @@ final class FolderMenu {
   }
 
   private void importFiles(List<Uri> files, String combinedTitle) {
+    host.extra.check(files, () -> copy(files, combinedTitle));
+  }
+
+  private void copy(List<Uri> files, String combinedTitle) {
     boolean combine = combinedTitle != null;
     host.task(
         "Importing audio…",

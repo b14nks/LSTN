@@ -50,6 +50,7 @@ final class Pages {
         break;
       case "Appearance":
         entry("Theme", l.name, h::themes);
+        controls.toggle(body, "compact", "Compact list", null);
         controls.toggle(body, "grid", "Grid view", null);
         entry(
             "Grid density",
@@ -73,6 +74,12 @@ final class Pages {
             h::playbackSpeed);
         controls.toggle(body, "rewind", "Smart rewind", null);
         controls.toggle(body, "silence", "Skip silence", p::analyze);
+        entry("Player shortcuts", "Choose four actions", h.extra::customize);
+        controls.toggle(body, "coverGestures", "Double-tap cover controls", null);
+        text("Double-tap the left or right third to skip, or the center to play or pause.");
+        controls.toggle(body, "fine", "Fine seeking", null);
+        text("Drag upward while seeking to increase precision.");
+        controls.toggle(body, "autoplay", "Autoplay queued books", null);
         controls.toggle(body, "haptics", "Haptic feedback", null);
         controls.toggle(body, "focusCover", "Distraction-free mode", null);
         text(
@@ -85,6 +92,11 @@ final class Pages {
             p.prefs.getInt("sleepMinutes", 30) + " minutes",
             () -> controls.minutes(false));
         controls.sleepOptions(body);
+        controls.toggle(body, "recover", "Ask where to resume after sleep", null);
+        entry(
+            "Recovery rewind",
+            p.prefs.getInt("minutesBack", 5) + " minutes",
+            () -> h.extra.minutes());
         if (p.motion.sensor != null) {
           String[] names = {"Low", "Standard", "High"};
           int threshold = p.prefs.getInt("shakeThreshold", 23);
@@ -103,6 +115,10 @@ final class Pages {
         }
         break;
       case "Library":
+        entry("Storage", "Private copies and total size", h.extra::storage);
+        controls.toggle(body, "swipe", "Library swipe gestures", null);
+        text("Swipe right to play, left for options or up on the mini-player to expand.");
+        controls.toggle(body, "noDuplicates", "Skip duplicate warnings", null);
         controls.toggle(body, "continue", "Continue Listening", null);
         text("Show up to eight recently played, unfinished books at the top of the full library.");
         FolderMenu folder = new FolderMenu(h);
@@ -120,6 +136,10 @@ final class Pages {
             "Audiobookshelf",
             "Connect to an HTTPS server",
             () -> {
+              if (p.enabled("offline")) {
+                p.toast("Offline-only mode enabled");
+                return;
+              }
               if (h.server == null) h.server = new ServerMenu(h);
               h.server.show();
             });
@@ -135,6 +155,30 @@ final class Pages {
             h::themes);
         break;
       case "Privacy":
+        entry(
+            "Local backup and restore", "Settings, progress, bookmarks and history", h.vault::menu);
+        controls.toggle(
+            body,
+            "offline",
+            "Offline-only mode",
+            () -> {
+              if (p.enabled("offline")) h.server = null;
+            });
+        text(
+            "Block Open Library and Audiobookshelf. Android document providers may still access the"
+                + " network.");
+        entry(
+            "Private listening",
+            p.privateSession ? "On until turned off or service closes" : "Off",
+            h.extra::privacy);
+        controls.toggle(
+            body,
+            "showTitle",
+            "Show title on lock screen",
+            () -> {
+              if (p.playing) p.foreground();
+            });
+        text("Off hides titles and artwork. Home screen widgets still display titles.");
         controls.toggle(body, "noHistory", "Stop saving listening history", null);
         controls.toggle(body, "noStats", "Pause listening statistics", null);
         text("Progress and recent sorting still work. Listening statistics stay on this device.");

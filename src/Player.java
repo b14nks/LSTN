@@ -50,13 +50,65 @@ public class Player extends Service {
   long nextDay;
   String day;
 
+  boolean locked, privateSession;
+  int timerOrigin = -1;
+
+  boolean personalized() {
+    return book != null && book.custom;
+  }
+
+  int seconds(boolean ahead) {
+    return personalized() ? book.interval(ahead) : prefs.getInt(ahead ? "forward" : "back", 20);
+  }
+
+  float rateFor(Book x) {
+    return x != null && x.custom ? x.rate : prefs.getFloat("rate", 1);
+  }
+
+  void audio() {
+    speed = rateFor(book);
+    boost = personalized() ? book.gain : prefs.getInt("gain", 0);
+    applyBoost();
+    analyze();
+    rate(speed);
+  }
+
+  void customize(boolean on) {
+    if (on) {
+      book.rate = speed;
+      book.gain = boost;
+      book.rewind = enabled("rewind");
+      book.silence = enabled("silence");
+      book.back = seconds(false);
+      book.forward = seconds(true);
+    }
+    book.custom = on;
+    save();
+    audio();
+  }
+
+  void toggleOption(String key, boolean on) {
+    if (personalized() && (key.equals("rewind") || key.equals("silence"))) {
+      if (key.equals("rewind")) book.rewind = on;
+      else book.silence = on;
+      save();
+    } else prefs.edit().putBoolean(key, on).apply();
+  }
+
   boolean enabled(String option) {
+    if (personalized() && option.equals("rewind")) return book.rewind;
+    if (personalized() && option.equals("silence")) return book.silence;
     return prefs.getBoolean(option, false);
   }
 
   void account() {
     long now = SystemClock.elapsedRealtime();
-    if (playing && book != null && measured > 0 && !seeking && !enabled("noStats")) {
+    if (playing
+        && book != null
+        && measured > 0
+        && !seeking
+        && !privateSession
+        && !enabled("noStats")) {
       long wall = System.currentTimeMillis();
       if (day == null || wall >= nextDay || wall < nextDay - 90000000) {
         java.time.LocalDate today = java.time.LocalDate.now();
@@ -97,6 +149,8 @@ public class Player extends Service {
   }
 
   void setSleep(int minutes) {
+    sample();
+    timerOrigin = minutes != 0 && book != null ? book.pos : -1;
     endGrace();
     motion.listen(false);
     timerLength = minutes > 0 ? 60000L * minutes : 0;
@@ -130,6 +184,15 @@ public class Player extends Service {
   }
 
   void expire() {
+    sample();
+    boolean record =
+        playing && book != null && timerOrigin >= 0 && enabled("recover") && !privateSession;
+    if (record) {
+      book.timerStart = timerOrigin;
+      book.timerStop = sleepAt >= 0 ? sleepAt : book.pos;
+    }
+    boolean clockTimer = sleepAt < 0;
+    timerOrigin = -1;
     if (playing && enabled("shake") && motion.sensor != null && book.pos < book.duration) {
       grace = SystemClock.elapsedRealtime() + 30000;
       motion.listen(true);
@@ -137,6 +200,10 @@ public class Player extends Service {
     deadline = 0;
     sleepAt = -1;
     pause();
+    if (record && clockTimer) {
+      book.timerStop = book.pos;
+      save();
+    }
     refresh();
   }
 
@@ -187,7 +254,8 @@ public class Player extends Service {
         }
       }
     if (book == null && !books.isEmpty()) book = books.get(0);
-    speed = prefs.getFloat("rate", 1);
+    speed = rateFor(book);
+    boost = personalized() ? book.gain : prefs.getInt("gain", 0);
     manager = getSystemService(AudioManager.class);
     focus =
         new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -234,15 +302,15 @@ public class Player extends Service {
           }
 
           public void onRewind() {
-            skip(-20000);
+            skip(-1000 * seconds(false));
           }
 
           public void onFastForward() {
-            skip(20000);
+            skip(1000 * seconds(true));
           }
 
           public void onSeekTo(long t) {
-            if (book != null) jump(Index.seek(0, t, book.duration));
+            if (!locked && book != null) jump(Index.seek(0, t, book.duration));
           }
         });
     publish();
@@ -270,7 +338,8 @@ public class Player extends Service {
   void foreground() {
     session.setMetadata(
         new MediaMetadata.Builder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, "LSTN")
+            .putString(
+                MediaMetadata.METADATA_KEY_TITLE, enabled("showTitle") ? book.name() : "LSTN")
             .putLong(MediaMetadata.METADATA_KEY_DURATION, book.duration)
             .build());
     PendingIntent open =
@@ -283,9 +352,12 @@ public class Player extends Service {
             .setColor(Look.current(this).accent)
             .setSmallIcon(R.drawable.folded_pages)
             .setContentTitle("LSTN")
-            .setContentText("Audiobook playback")
+            .setContentText(enabled("showTitle") ? book.name() : "Audiobook playback")
             .setContentIntent(open)
-            .setVisibility(Notification.VISIBILITY_SECRET)
+            .setVisibility(
+                enabled("showTitle")
+                    ? Notification.VISIBILITY_PUBLIC
+                    : Notification.VISIBILITY_SECRET)
             .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()))
             .build());
     session.setActive(true);
@@ -298,14 +370,15 @@ public class Player extends Service {
         if (playing) pause();
         else play();
       }
-      if ("back".equals(action)) skip(-20000);
-      if ("next".equals(action)) skip(20000);
+      if ("back".equals(action)) skip(-1000 * seconds(false));
+      if ("next".equals(action)) skip(1000 * seconds(true));
     }
     if (!playing && grace == 0) stopSelf(startId);
     return START_NOT_STICKY;
   }
 
   void save(Book b) {
+    if (b.status() == Book.Status.FINISHED) b.queued = 0;
     prefs.edit().putString("book." + b.id, b.data()).apply();
   }
 
@@ -324,6 +397,10 @@ public class Player extends Service {
     deadline = 0;
     sleepAt = -1;
     book = b;
+    locked = false;
+    timerOrigin = -1;
+    speed = rateFor(b);
+    boost = personalized() ? b.gain : prefs.getInt("gain", 0);
     save();
     refresh();
   }
@@ -367,7 +444,7 @@ public class Player extends Service {
   }
 
   void log(String action) {
-    if (enabled("noHistory")) return;
+    if (privateSession || enabled("noHistory")) return;
     book.history.add(0, book.pos + "|" + System.currentTimeMillis() + "|" + action);
     if (book.history.size() > 100) book.history.remove(100);
   }
@@ -384,6 +461,7 @@ public class Player extends Service {
     if (playing) {
       book.pausedAt = 0;
       book.started(System.currentTimeMillis());
+      book.timerStop = -1;
       log("Played");
     } else book.pos = previous;
     save();
@@ -412,7 +490,8 @@ public class Player extends Service {
               Integer next = book.tracks.higherKey(base);
               int end = next == null ? book.duration : next;
               if (next == null || (sleepAt >= 0 && end >= sleepAt)) {
-                if (next != null) expire();
+                boolean timed = deadline > 0 || sleepAt >= 0;
+                if (timed) expire();
                 else pause();
                 book.reached(end);
                 sleepAt = -1;
@@ -420,6 +499,13 @@ public class Player extends Service {
                 release();
                 save();
                 refresh();
+                if (!timed && enabled("autoplay")) {
+                  Book upcoming = Book.next(books, book, false);
+                  if (upcoming != null) {
+                    select(upcoming);
+                    play();
+                  }
+                }
               } else {
                 book.reached(end);
                 start();
@@ -484,7 +570,10 @@ public class Player extends Service {
     try {
       if (playing) p.setPlaybackParams(new PlaybackParams().setSpeed(s));
       speed = s;
-      prefs.edit().putFloat("rate", s).apply();
+      if (personalized()) {
+        book.rate = s;
+        save();
+      } else prefs.edit().putFloat("rate", s).apply();
       publish();
     } catch (Exception e) {
       toast("Speed unavailable");
@@ -493,6 +582,7 @@ public class Player extends Service {
   }
 
   void skip(int delta) {
+    if (locked) return;
     if (book != null) {
       sample();
       jump(Index.seek(book.pos, delta, book.duration));
@@ -504,6 +594,7 @@ public class Player extends Service {
     account();
     sample();
     undo = book.pos;
+    book.timerStop = -1;
 
     log("Before jump");
     boolean resume = playing && at < book.duration;

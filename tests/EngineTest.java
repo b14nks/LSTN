@@ -68,7 +68,54 @@ class EngineTest {
     check(ten.chapterStart(10) == 0 && ten.chapterEnd(10) == 200);
   }
 
+  static void update16() throws Exception {
+    Book a = new Book(), b = new Book(), c = new Book();
+    a.series = b.series = c.series = "Test";
+    a.number = "1";
+    b.number = Book.number("1.50");
+    c.number = "10";
+    List<Book> books = Arrays.asList(c, b, a);
+    check(b.number.equals("1.5") && Book.number("NaN").isEmpty() && Book.number("-1").isEmpty());
+    check(LibraryOrder.SERIES.sorted(books).equals(Arrays.asList(a, b, c)));
+    check(Book.next(books, a, true) == b);
+    a.queued = 1;
+    c.queued = 2;
+    b.queued = 3;
+    check(Book.next(books, a, false) == c);
+    c.marked = Book.Status.FINISHED;
+    check(Book.next(books, a, false) == b);
+    check(Book.seconds(0) == 1 && Book.seconds(200) == 99 && a.interval(false) == 20);
+    a.fallback = b.fallback = "Audio";
+    a.duration = b.duration = 123;
+    a.chapters.put(0, "Intro");
+    check(BackupCodec.matches(a, b));
+    b.duration++;
+    check(!BackupCodec.matches(a, b));
+    BackupCodec.validate(a);
+    a.pos = 124;
+    try {
+      BackupCodec.validate(a);
+      throw new AssertionError();
+    } catch (IOException ok) {
+    }
+    byte[] data = "fictional data".getBytes("UTF-8");
+    byte[] sealed = BackupCodec.crypt(data, "sample".toCharArray(), true);
+    check(Arrays.equals(data, BackupCodec.crypt(sealed, "sample".toCharArray(), false)));
+    try {
+      BackupCodec.crypt(sealed, "wrong".toCharArray(), false);
+      throw new AssertionError();
+    } catch (javax.crypto.AEADBadTagException ok) {
+    }
+    sealed[40] ^= 1;
+    try {
+      BackupCodec.crypt(sealed, "sample".toCharArray(), false);
+      throw new AssertionError();
+    } catch (javax.crypto.AEADBadTagException ok) {
+    }
+  }
+
   public static void main(String[] args) throws Exception {
+    update16();
     library();
     java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 18);
     Book a1 = new Book(), a2 = new Book();
