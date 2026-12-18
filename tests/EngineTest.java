@@ -1,13 +1,41 @@
 package local.lstn;
 
 import java.io.*;
+import java.util.*;
 
 class EngineTest {
   static void check(boolean ok) {
     if (!ok) throw new AssertionError();
   }
 
+  static void library() {
+    Book two = new Book(), ten = new Book();
+    two.fallback = "Book 2";
+    two.duration = 100;
+    two.pos = 70;
+    ten.title = "Book 10";
+    ten.author = "Jane Austen";
+    ten.duration = 200;
+    ten.pos = 90;
+    List<Book> books = Arrays.asList(ten, two);
+    check(LibraryOrder.TITLE.sorted(books).get(0) == two);
+    check(LibraryOrder.REVERSE.sorted(books).get(0) == ten);
+    check(LibraryOrder.AUTHOR.sorted(books).get(0) == ten);
+    check(LibraryOrder.PROGRESS.sorted(books).get(0) == two);
+    check(LibraryOrder.SHORT.sorted(books).get(0) == two);
+    check(LibraryOrder.LONG.sorted(books).get(0) == ten);
+    check(books.get(0) == ten);
+    List<Book> results = new ArrayList<>();
+    LibraryOrder.filter(books, "  AUST  10 ", results);
+    check(results.equals(Collections.singletonList(ten)));
+    LibraryOrder.filter(books, "unknown", results);
+    check(results.isEmpty());
+    LibraryOrder.filter(books, " ", results);
+    check(results.equals(books));
+  }
+
   public static void main(String[] args) throws Exception {
+    library();
     check(
         Index.folderTitle("Books", java.util.Arrays.asList("Novel/2.wav", "Novel/10.wav"))
             .equals("Novel"));

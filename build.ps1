@@ -21,7 +21,7 @@ Invoke-BuildStep aapt package -m -f -M AndroidManifest.xml -S res -I $platform -
 $sources=(Get-ChildItem src/*.java).FullName
 Invoke-BuildStep javac -encoding UTF-8 --release 8 -classpath $platform -d "$out/classes" "$out/generated/local/lstn/R.java" @sources
 Invoke-BuildStep javac -encoding UTF-8 --release 8 -classpath "$out/classes" -d "$out/tests" tests/EngineTest.java
-Invoke-BuildStep java -cp "$out/classes;$out/tests" local.lstn.EngineTest
+Invoke-BuildStep java -cp "$out/classes;$out/tests;$platform" local.lstn.EngineTest
 Invoke-BuildStep jar cf "$out/code.jar" -C "$out/classes" .
 Invoke-BuildStep d8.bat --min-api 26 --lib $platform --output $out "$out/code.jar"
 Push-Location $out

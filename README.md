@@ -2,7 +2,7 @@
 
 An Android audiobook player for listening to your own files. No account required.
 
-[Download LSTN 1.2 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v1.2)
+[Download LSTN 1.2.1 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v1.2.1)
 
 ## Listening
 
@@ -13,6 +13,12 @@ In **Library**, tap **Add book**. Select one DRM-free audiobook or multiple trac
 - Use **Sleep** for a fixed duration or the end of the current chapter.
 - Tap **Bookmark** to save a position. Open **Contents** for chapters, bookmarks and listening history.
 - Tap **Library** to browse while listening. The mini-player lets you play, pause, seek or bookmark. Tap its title to return to the full player. Playback also continues in the background.
+
+## Finding books
+
+Tap the magnifying glass in **Library** to search titles and authors on your device. Combine parts of a title and author in any order. Tap **×** to return to the full list.
+
+Tap the sort icon beside Search to order books by title (A–Z or Z–A), author, listening progress or duration. The default is title A–Z. LSTN remembers your choice, including when you search.
 
 ## Audiobook folder
 

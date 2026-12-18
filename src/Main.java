@@ -7,7 +7,9 @@ import android.graphics.*;
 import android.graphics.drawable.*;
 import android.net.Uri;
 import android.os.*;
+import android.text.*;
 import android.view.*;
+import android.view.inputmethod.*;
 import android.widget.*;
 import java.io.*;
 import java.net.*;
@@ -57,6 +59,9 @@ public class Main extends Activity {
     super.onCreate(state);
     if (state != null) {
       browsing = state.getBoolean("library");
+      query = state.getString("query");
+      savedRow = state.getInt("savedRow");
+      savedOffset = state.getInt("savedOffset");
       firstRow = state.getInt("row");
       rowOffset = state.getInt("offset");
     }
@@ -70,6 +75,7 @@ public class Main extends Activity {
               i.getSystemWindowInsetTop(),
               i.getSystemWindowInsetRight(),
               i.getSystemWindowInsetBottom());
+          updateSearchSpace();
           return i.consumeSystemWindowInsets();
         });
     getWindow().getDecorView().setSystemUiVisibility(1792);
@@ -210,13 +216,17 @@ public class Main extends Activity {
     super.onSaveInstanceState(state);
     rememberRow();
     state.putBoolean("library", browsing);
+    state.putString("query", query);
+    state.putInt("savedRow", savedRow);
+    state.putInt("savedOffset", savedOffset);
     state.putInt("row", firstRow);
     state.putInt("offset", rowOffset);
   }
 
   @Override
   public void onBackPressed() {
-    if (browsing && b != null) player();
+    if (shelf != null && query != null) closeSearch();
+    else if (browsing && b != null) player();
     else super.onBackPressed();
   }
 
@@ -362,6 +372,11 @@ public class Main extends Activity {
     bar = null;
     chapter = null;
     dragging = false;
+    if (b == null) query = null;
+    if (search != null && (!browsing || query == null)) hideKeyboard();
+    search = null;
+    searchMini = null;
+    matchCount = null;
     root.removeAllViews();
     root.setBackgroundColor(l.bg);
     getWindow().setStatusBarColor(l.bg);
@@ -379,20 +394,28 @@ public class Main extends Activity {
       back.setCompoundDrawablePadding(dp(5));
       touch(back, null, this::library);
     }
-    TextView logo = label(top, "LSTN", 18, l.accent);
-    logo.setLetterSpacing(.16f);
-    logo.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-    if (showLibrary) {
-      logo.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-      if (getResources().getConfiguration().screenHeightDp < 430)
-        logo.setText("LSTN   /   Library");
+    if (showLibrary && query != null) {
+      searchBar(top);
     } else {
-      LinearLayout space = row(top);
-      space.setGravity(Gravity.END);
-      space.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-      top = space;
+      TextView logo = label(top, "LSTN", 18, l.accent);
+      logo.setLetterSpacing(.16f);
+      logo.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+      if (showLibrary) {
+        logo.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        if (getResources().getConfiguration().screenHeightDp < 430)
+          logo.setText("LSTN   /   Library");
+        if (b != null) {
+          iconButton(top, R.drawable.ic_search, "Search library", this::startSearch);
+          sortButton(top);
+        }
+      } else {
+        LinearLayout space = row(top);
+        space.setGravity(Gravity.END);
+        space.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        top = space;
+      }
+      iconButton(top, R.drawable.ic_more, "More options", this::more);
     }
-    iconButton(top, R.drawable.ic_more, "More options", this::more);
     if (showLibrary) renderShelf();
     else renderPlayer();
     update();
@@ -568,60 +591,164 @@ public class Main extends Activity {
         });
   }
 
+  String query; // null when search is closed
+  EditText search;
+  LinearLayout searchMini;
+  TextView matchCount;
+
+  // Some landscape keyboards leave room for just one line below the search box.
+  void updateSearchSpace() {
+    if (matchCount == null || root.getHeight() == 0) return;
+    int space = root.getHeight() - root.getPaddingTop() - root.getPaddingBottom();
+    searchMini.setVisibility(space < dp(230) ? View.GONE : View.VISIBLE);
+    matchCount.setVisibility(space < dp(144) ? View.VISIBLE : View.GONE);
+  }
+
+  void showMatchCount(int size) {
+    matchCount.setText((size == 1 ? "1 match" : size + " matches") + "  ·  Press Search to view");
+  }
+
+  int savedRow, savedOffset;
+
+  void hideKeyboard() {
+    getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
+  }
+
+  void startSearch() {
+    rememberRow();
+    savedRow = firstRow;
+    savedOffset = rowOffset;
+    query = "";
+    render();
+    EditText input = search;
+    input.requestFocus();
+    input.post(() -> getSystemService(InputMethodManager.class).showSoftInput(input, 0));
+  }
+
+  void closeSearch() {
+    query = null;
+    shelf = null;
+    firstRow = savedRow;
+    rowOffset = savedOffset;
+    render();
+  }
+
+  void searchBar(LinearLayout top) {
+    EditText input = search = new EditText(this);
+    input.setSingleLine();
+    input.setHint("Title or author");
+    input.setTextColor(l.fg);
+    input.setHintTextColor(l.muted);
+    input.setTypeface(l.font);
+    input.setTextSize(16);
+    input.setBackground(shape(l.panel, l.radius));
+    input.setPadding(dp(12), 0, dp(8), 0);
+    input.setImeOptions(
+        EditorInfo.IME_ACTION_SEARCH
+            | EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+    input.setText(query);
+    input.setSelection(query.length());
+    top.addView(input, new LinearLayout.LayoutParams(0, dp(44), 1));
+    input.setOnEditorActionListener(
+        (v, id, event) -> {
+          hideKeyboard();
+          return true;
+        });
+    iconButton(top, R.drawable.ic_close, "Close search", this::closeSearch);
+    sortButton(top);
+  }
+
+  LibraryOrder order() {
+    return LibraryOrder.valueOf(s.prefs.getString("libraryOrder", LibraryOrder.TITLE.name()));
+  }
+
+  void sortButton(LinearLayout top) {
+    iconButton(
+        top,
+        R.drawable.ic_sort,
+        "Sort books by " + order().label,
+        () -> {
+          hideKeyboard();
+          ThemedDialog menu = new ThemedDialog(this, "Sort books by");
+          for (LibraryOrder choice : LibraryOrder.values()) {
+            menu.option(
+                choice.label,
+                choice == order(),
+                null,
+                () -> {
+                  if (choice == order()) return;
+                  s.prefs.edit().putString("libraryOrder", choice.name()).apply();
+                  shelf = null;
+                  firstRow = rowOffset = savedRow = savedOffset = 0;
+                  render();
+                });
+          }
+          menu.action("Cancel", null);
+          menu.show();
+        });
+  }
+
   void renderShelf() {
-    LinearLayout heading = row(root);
-    heading.setPadding(dp(16), 0, dp(16), 0);
-    TextView title = label(heading, "Library", 27, l.fg);
-    title.setGravity(Gravity.START);
-    title.setTypeface(l.font, Typeface.BOLD);
-    TextView count =
-        label(heading, s.books.size() == 1 ? "1 book" : s.books.size() + " books", 13, l.muted);
-    count.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-    count.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
-    if (getResources().getConfiguration().screenHeightDp < 430) heading.setVisibility(View.GONE);
-    FolderMenu folder = new FolderMenu(this);
-    LinearLayout tools = row(root);
-    tools.setPadding(dp(14), dp(6), dp(10), dp(8));
-    shelfControl(tools, "Add book", R.drawable.ic_plus, this::pick);
-    shelfControl(
-        tools,
-        folder.hasFolder() ? "Rescan" : "Folder",
-        folder.hasFolder() ? R.drawable.ic_rescan : R.drawable.ic_folder,
-        folder.hasFolder() ? folder::rescan : folder::show);
-    if (folder.hasFolder()) iconButton(tools, R.drawable.ic_folder, "Manage folder", folder::show);
-    if (b == null) {
-      ScrollView scroll = new ScrollView(this);
-      root.addView(scroll, -1, -1);
-      scroll.setFillViewport(true);
-      LinearLayout empty = column();
-      scroll.addView(empty);
-      empty.setGravity(Gravity.CENTER);
-      empty.setPadding(dp(20), dp(10), dp(20), dp(58));
-      empty.addView(motif(), -1, dp(135));
-      label(empty, "Your library is empty", 22, l.fg).setTypeface(l.font, Typeface.BOLD);
-      label(
-          empty,
-          folder.hasFolder()
-              ? "Rescan your folder or add audio files."
-              : "Add a book from your files or choose an audiobook folder.",
-          15,
-          l.muted);
-      gap(empty, 14);
-      label(empty, "Private copies  ·  No account", 12, l.muted);
-      return;
+    if (query == null) {
+      LinearLayout heading = row(root);
+      heading.setPadding(dp(16), 0, dp(16), 0);
+      TextView title = label(heading, "Library", 27, l.fg);
+      title.setGravity(Gravity.START);
+      title.setTypeface(l.font, Typeface.BOLD);
+      TextView count =
+          label(heading, s.books.size() == 1 ? "1 book" : s.books.size() + " books", 13, l.muted);
+      count.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+      count.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+      if (getResources().getConfiguration().screenHeightDp < 430) heading.setVisibility(View.GONE);
+      FolderMenu folder = new FolderMenu(this);
+      LinearLayout tools = row(root);
+      tools.setPadding(dp(14), dp(6), dp(10), dp(8));
+      shelfControl(tools, "Add book", R.drawable.ic_plus, this::pick);
+      shelfControl(
+          tools,
+          folder.hasFolder() ? "Rescan" : "Folder",
+          folder.hasFolder() ? R.drawable.ic_rescan : R.drawable.ic_folder,
+          folder.hasFolder() ? folder::rescan : folder::show);
+      if (folder.hasFolder())
+        iconButton(tools, R.drawable.ic_folder, "Manage folder", folder::show);
+      if (b == null) {
+        ScrollView scroll = new ScrollView(this);
+        root.addView(scroll, -1, -1);
+        scroll.setFillViewport(true);
+        LinearLayout empty = column();
+        scroll.addView(empty);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(dp(20), dp(10), dp(20), dp(58));
+        empty.addView(motif(), -1, dp(135));
+        label(empty, "Your library is empty", 22, l.fg).setTypeface(l.font, Typeface.BOLD);
+        label(
+            empty,
+            folder.hasFolder()
+                ? "Rescan your folder or add audio files."
+                : "Add a book from your files or choose an audiobook folder.",
+            15,
+            l.muted);
+        gap(empty, 14);
+        label(empty, "Private copies  ·  No account", 12, l.muted);
+        return;
+      }
     }
+    List<Book> results = order().sorted(s.books);
+    List<Book> visible = new ArrayList<>();
+    LibraryOrder.filter(results, query, visible);
     shelf = new ListView(this);
     shelf.setDivider(new ColorDrawable(l.line));
     shelf.setDividerHeight(dp(1));
     shelf.setPadding(dp(16), 0, dp(10), 0);
-    shelf.setAdapter(
+    BaseAdapter adapter =
         new BaseAdapter() {
           public int getCount() {
-            return s.books.size();
+            return visible.size();
           }
 
           public Book getItem(int i) {
-            return s.books.get(i);
+            return visible.get(i);
           }
 
           public long getItemId(int i) {
@@ -633,9 +760,37 @@ public class Main extends Activity {
             entry.bind(getItem(i));
             return entry;
           }
-        });
+        };
+    shelf.setAdapter(adapter);
     root.addView(shelf, new LinearLayout.LayoutParams(-1, 0, 1));
-    shelf.setSelectionFromTop(Math.min(firstRow, s.books.size() - 1), rowOffset);
+    if (search != null) {
+      matchCount = label(root, "", 12, l.muted);
+      root.removeView(matchCount);
+      root.addView(matchCount, 1);
+      matchCount.setVisibility(View.GONE);
+      showMatchCount(visible.size());
+      TextView empty = label(root, "No matching books", 16, l.muted);
+      empty.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1));
+      empty.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+      shelf.setEmptyView(empty);
+      search.addTextChangedListener(
+          new TextWatcher() {
+            public void beforeTextChanged(CharSequence t, int start, int count, int after) {}
+
+            public void onTextChanged(CharSequence t, int start, int before, int count) {}
+
+            public void afterTextChanged(Editable t) {
+              query = t.toString();
+              LibraryOrder.filter(results, query, visible);
+              showMatchCount(visible.size());
+              adapter.notifyDataSetChanged();
+              firstRow = rowOffset = 0;
+              shelf.setSelection(0);
+            }
+          });
+    }
+    if (!visible.isEmpty())
+      shelf.setSelectionFromTop(Math.min(firstRow, visible.size() - 1), rowOffset);
     LinearLayout mini = column();
     mini.setBackgroundColor(l.panel);
     mini.setPadding(dp(15), dp(9), dp(15), dp(6));
@@ -655,6 +810,11 @@ public class Main extends Activity {
     iconButton(line, R.drawable.ic_bookmark, "Add bookmark", this::bookmark);
     playButton(line, true);
     if (getResources().getConfiguration().screenHeightDp >= 540) timeline(mini, true);
+    if (search != null) {
+      searchMini = mini;
+      updateSearchSpace();
+      mini.post(this::updateSearchSpace);
+    }
   }
 
   void shelfControl(LinearLayout row, String text, int icon, Runnable action) {
