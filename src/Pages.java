@@ -28,6 +28,14 @@ final class Pages {
     TextView title = h.label(nav, h.page, 22, l.fg);
     title.setTypeface(l.font, Typeface.BOLD);
     title.setGravity(Gravity.START);
+    if (h.page.equals(SETTINGS))
+      h.iconButton(
+          nav,
+          R.drawable.ic_search,
+          "Search settings",
+          () ->
+              new ThemedDialog(h, "Search settings")
+                  .input("", "Setting or feature", "Search", this::search));
     h.divider(h.root);
     ScrollView scroll = new ScrollView(h);
     h.root.addView(scroll, -1, -1);
@@ -42,13 +50,44 @@ final class Pages {
       case SETTINGS:
         entry("Appearance", "KRNL themes, covers and grid density", () -> h.page("Appearance"));
         entry("Playback", "Audio, haptics and distraction-free mode", () -> h.page("Playback"));
+        entry(
+            "Gestures and shortcuts",
+            "Player tools, cover and library swipes",
+            () -> h.page("Gestures"));
+        entry("Statistics", "Listening goals and records", () -> h.page("Statistics"));
+        entry(
+            "Backup and restore", "Automatic backups and settings export", () -> h.page("Backup"));
         entry("Sleep", "Duration, fade and motion", () -> h.page("Sleep"));
         entry("Library", "Continue Listening, folders and metadata", () -> h.page("Library"));
         entry("Connections", "Android Auto, Audiobookshelf and KRNL", () -> h.page("Connections"));
         entry("Privacy", "History, statistics and local data", () -> h.page("Privacy"));
         entry("About", "Version, source and licenses", () -> h.page("About"));
         break;
+      case "Gestures":
+        entry("Player shortcuts", "Choose four actions", h.extra::customize);
+        controls.toggle(body, "coverGestures", "Double-tap cover controls", null);
+        text("Double-tap the left or right third to skip, or the center to play or pause.");
+        controls.toggle(body, "fine", "Fine seeking", null);
+        text("Drag upward while seeking to increase precision.");
+        controls.toggle(body, "swipe", "Library swipe gestures", null);
+        text("Swipe right to play, left for options or up on the mini-player to expand.");
+        break;
+      case "Statistics":
+        new Reports(this).goals();
+        entry("Listening statistics", "Calendar, records and CSV", () -> h.page(STATS));
+        break;
+      case "Backup":
+        entry("Backup and restore", "Manual backup, settings export or restore", h.vault::menu);
+        entry("Automatic backups", "Daily schedule and retention", () -> AutoBackup.menu(h));
+        break;
       case "Appearance":
+        controls.toggle(body, "amoled", "Black background for dark themes", h::render);
+        controls.toggle(body, "animated", "Animated playing indicator", null);
+        controls.toggle(body, "transitions", "Player transitions", null);
+        controls.toggle(body, "edge", "Full-width cover", null);
+        controls.toggle(body, "seriesProgress", "Show series progress", null);
+        controls.toggle(body, "markerShape", "Diamond chapter markers", null);
+        controls.toggle(body, "chapterNumbers", "Chapter numbers while scrubbing", null);
         entry("Theme", l.name, h::themes);
         controls.toggle(body, "compact", "Compact list", null);
         controls.toggle(body, "grid", "Grid view", null);
@@ -72,13 +111,26 @@ final class Pages {
             "Playback speed and boost",
             h.rateLabel(p.speed) + "  ·  Speed is remembered across sessions",
             h::playbackSpeed);
-        controls.toggle(body, "rewind", "Smart rewind", null);
+        entry("Rewind after pause", p.sound.mode(), () -> p.sound.rewind(h));
+        entry("Audio tools", "Pitch, speech EQ, presets and A-B repeat", () -> p.sound.menu(h));
+        controls.toggle(body, "disconnect", "Pause on headset disconnect", null);
+        controls.toggle(body, "headphones", "Resume on headphones", null);
+        text(
+            "While the service is active. Android also pauses on speaker fallback. Bluetooth"
+                + " speakers can register as headsets.");
+        int idle = p.prefs.getInt("idle", 0);
+        entry(
+            "Pause after inactivity",
+            idle == 0 ? "Off" : idle + " minutes",
+            () ->
+                h.choose(
+                    "No player interaction",
+                    new String[] {"Off", "15 min", "30 min", "60 min", "90 min", "120 min"},
+                    i -> {
+                      p.sound.touch();
+                      save("idle", new int[] {0, 15, 30, 60, 90, 120}[i]);
+                    }));
         controls.toggle(body, "silence", "Skip silence", p::analyze);
-        entry("Player shortcuts", "Choose four actions", h.extra::customize);
-        controls.toggle(body, "coverGestures", "Double-tap cover controls", null);
-        text("Double-tap the left or right third to skip, or the center to play or pause.");
-        controls.toggle(body, "fine", "Fine seeking", null);
-        text("Drag upward while seeking to increase precision.");
         controls.toggle(body, "autoplay", "Autoplay queued books", null);
         controls.toggle(body, "haptics", "Haptic feedback", null);
         controls.toggle(body, "focusCover", "Distraction-free mode", null);
@@ -92,6 +144,7 @@ final class Pages {
             p.prefs.getInt("sleepMinutes", 30) + " minutes",
             () -> controls.minutes(false));
         controls.sleepOptions(body);
+        controls.toggle(body, "finishChapter", "Finish chapter after timer", null);
         controls.toggle(body, "recover", "Ask where to resume after sleep", null);
         entry(
             "Recovery rewind",
@@ -115,9 +168,9 @@ final class Pages {
         }
         break;
       case "Library":
+        controls.toggle(body, "autoScan", "Scan folder on launch", null);
+        entry("Archive", "Manage and relink audio", () -> h.lib.special(false));
         entry("Storage", "Private copies and total size", h.extra::storage);
-        controls.toggle(body, "swipe", "Library swipe gestures", null);
-        text("Swipe right to play, left for options or up on the mini-player to expand.");
         controls.toggle(body, "noDuplicates", "Skip duplicate warnings", null);
         controls.toggle(body, "continue", "Continue Listening", null);
         text("Show up to eight recently played, unfinished books at the top of the full library.");
@@ -155,6 +208,12 @@ final class Pages {
             h::themes);
         break;
       case "Privacy":
+        entry(
+            "App lock",
+            h.guard.active() ? "On / tap to disable" : "Off / use device authentication",
+            h.guard::change);
+        entry("Private collections", "Hidden books", () -> h.lib.special(true));
+        entry("Network activity", "Optional service log", h.guard::logMenu);
         entry(
             "Local backup and restore", "Settings, progress, bookmarks and history", h.vault::menu);
         controls.toggle(
@@ -217,6 +276,48 @@ final class Pages {
     }
   }
 
+  void search(String query) {
+    String[][] groups = {
+      {
+        "Appearance",
+        "theme black amoled cover compact grid columns animated transitions edge series progress"
+            + " chapter markers scrubbing numbers"
+      },
+      {
+        "Playback",
+        "audio pitch speed repeat presets speech boost equalizer rewind pause inactivity focus"
+            + " headphones bluetooth autoplay silence haptics distraction"
+      },
+      {"Sleep", "timer fade motion shake chapter duration recovery"},
+      {"Gestures", "shortcuts player tools fine seeking swipe double tap cover"},
+      {"Library", "folder storage archive relink metadata continue duplicates scan"},
+      {"Statistics", "challenge goal listening calendar export csv records"},
+      {
+        "Privacy",
+        "app lock fingerprint biometric private collections history statistics network offline"
+            + " notifications title"
+      },
+      {"Connections", "android auto audiobookshelf krnl"},
+      {"Backup", "restore export retention schedule automatic daily settings"},
+      {"About", "github licenses version"}
+    };
+    ThemedDialog d = new ThemedDialog(h, "Settings results");
+    int found = 0;
+    for (String[] g : groups) {
+      String keywords = (g[0] + " " + g[1]).toLowerCase(Locale.ROOT);
+      boolean match = true;
+      for (String word : query.toLowerCase(Locale.ROOT).split(" +"))
+        if (!keywords.contains(word)) match = false;
+      if (match) {
+        found++;
+        d.option(g[0], false, null, () -> h.page(g[0]));
+      }
+    }
+    if (found == 0) d.message("No matching settings");
+    d.action("Close", null);
+    d.show();
+  }
+
   String version() {
     try {
       return h.getPackageManager().getPackageInfo(h.getPackageName(), 0).versionName;
@@ -269,7 +370,9 @@ final class Pages {
           android.content.SharedPreferences.Editor batch = p.prefs.edit();
           for (Book b : p.books) {
             if (stats) {
-              b.listened = 0;
+              p.sessionTime = 0;
+              b.listened = b.savedTime = b.longest = 0;
+              b.finishedAt = b.status() == Book.Status.FINISHED ? -1 : 0;
               b.days.clear();
             } else b.history.clear();
             batch.putString("book." + b.id, b.data());
@@ -291,7 +394,8 @@ final class Pages {
   void stats() {
     p.account();
     LocalDate today = LocalDate.now();
-    Metrics m = new Metrics(p.books, today);
+    Metrics m = new Metrics(p.publicBooks(), today);
+    new Reports(this).show();
     if (p.enabled("noStats")) text("Listening time tracking is paused.");
     LinearLayout first = h.row(body);
     metric(first, "Total listening", h.time(m.total));
@@ -343,7 +447,7 @@ final class Pages {
         .limit(5)
         .forEach(e -> stat(e.getKey(), e.getValue()));
     h.header(body, "BY BOOK");
-    p.books.stream()
+    p.publicBooks().stream()
         .filter(b -> b.listened > 0)
         .sorted(Comparator.comparingLong((Book b) -> b.listened).reversed())
         .forEach(b -> stat(b.name(), b.listened));
@@ -354,10 +458,14 @@ final class Pages {
   }
 
   void stat(String name, long value) {
+    stat(name, h.time(value));
+  }
+
+  void stat(String name, String value) {
     LinearLayout row = h.row(body);
     TextView t = h.label(row, name, 14, l.fg);
     t.setGravity(Gravity.START);
     h.limit(t, 2);
-    h.label(row, h.time(value), 13, l.muted).setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+    h.label(row, value, 13, l.muted).setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
   }
 }

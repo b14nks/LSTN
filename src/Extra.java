@@ -348,7 +348,8 @@ final class Extra {
             pos = Math.max(0, Math.min(bar.getMax(), pos));
             bar.setProgress((int) pos);
             h.showPosition(h.seekStart + (int) pos);
-            h.chapter.setText(h.chapterName(h.seekStart + (int) pos));
+            if (!p().enabled("chapterNumbers"))
+              h.chapter.setText(h.chapterName(h.seekStart + (int) pos));
             return true;
           }
         });
@@ -377,7 +378,7 @@ final class Extra {
   void queue() {
     ThemedDialog d = dialog("Up next");
     ArrayList<Book> q = new ArrayList<>();
-    for (Book b : p().books) if (b.queued > 0) q.add(b);
+    for (Book b : p().books) if (b.visible() && b.queued > 0) q.add(b);
     q.sort(Comparator.comparingLong(x -> x.queued));
     if (q.isEmpty()) d.message("Add a book from its library menu.");
     for (int row = 0; row < q.size(); row++) {
@@ -497,7 +498,7 @@ final class Extra {
     Set<Book> chosen = new LinkedHashSet<>();
     chosen.add(first);
     ThemedDialog d = dialog("Select books");
-    List<Book> all = h.order().sorted(p().books);
+    List<Book> all = h.order().sorted(p().available());
     TextView count = d.toggle("Select all");
     ListView items = new ListView(h);
     d.list(items);
@@ -603,7 +604,7 @@ final class Extra {
 
   void collections(Collection<Book> books) {
     Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-    for (Book b : p().books) names.addAll(b.collections);
+    for (Book b : p().available()) names.addAll(b.collections);
     ThemedDialog d = dialog("Collections");
     d.option(
         "+ New collection",
@@ -635,7 +636,7 @@ final class Extra {
   }
 
   void storage() {
-    List<Book> books = new ArrayList<>(p().books);
+    List<Book> books = p().publicBooks();
     h.task(
         "Calculating storage",
         () -> {
@@ -671,7 +672,7 @@ final class Extra {
     }
     Set<String> known = new HashSet<>();
     Set<Long> lengths = new HashSet<>();
-    List<Book> books = new ArrayList<>(p().books);
+    List<Book> books = p().publicBooks();
     h.task(
         "Checking for duplicates",
         () -> {
@@ -782,7 +783,7 @@ final class Extra {
     }
     List<Hit> hits = new ArrayList<>();
     String text = query.toLowerCase(Locale.ROOT);
-    for (Book b : LibraryOrder.TITLE.sorted(p().books))
+    for (Book b : LibraryOrder.TITLE.sorted(p().available()))
       for (int at : b.marks.keySet()) {
         Hit hit = new Hit(b, at);
         if (hit.label.toLowerCase(Locale.ROOT).contains(text)) hits.add(hit);
@@ -843,7 +844,34 @@ final class Extra {
     }
   }
 
+  void find(Book x) {
+    ThemedDialog d = dialog("Find my place");
+    Set<String> seen = new HashSet<>();
+    for (String r : x.history) {
+      String[] fields = r.split("[|]", 3);
+      if (fields.length != 3 || !seen.add(fields[2])) continue;
+      int at = Integer.parseInt(fields[0]);
+      String label = fields[2].equals("Played") ? "Session start" : fields[2];
+      d.option(
+          label
+              + "   "
+              + h.time(at)
+              + "\n"
+              + java.text.DateFormat.getDateTimeInstance(3, 3)
+                  .format(new Date(Long.parseLong(fields[1]))),
+          false,
+          null,
+          () -> visit(x, at, true));
+    }
+    if (seen.isEmpty()) d.message("No saved listening history");
+    close(d);
+  }
+
   void visit(Book x, int at) {
+    visit(x, at, false);
+  }
+
+  void visit(Book x, int at, boolean history) {
     if (p().locked) {
       p().toast("Unlock seeking first");
       return;
@@ -855,12 +883,12 @@ final class Extra {
           h.player();
           h.jump(at);
         };
-    if (!p().enabled("preview")) {
+    if (!history && !p().enabled("preview")) {
       jump.run();
       return;
     }
-    ThemedDialog d = dialog("Bookmark   " + h.time(at));
-    d.message(x.name() + "\n" + x.marks.get(at));
+    ThemedDialog d = dialog((history ? "Position   " : "Bookmark   ") + h.time(at));
+    d.message(x.name() + "\n" + x.marks.getOrDefault(at, ""));
     h.button(
         d.section(),
         "Preview 8 seconds",

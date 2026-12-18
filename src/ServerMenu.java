@@ -84,6 +84,7 @@ final class ServerMenu {
 
   HttpURLConnection connection(String path) throws Exception {
     if (host.s.enabled("offline")) throw new IOException();
+    Guard.log(host, "Audiobookshelf");
     HttpURLConnection c = (HttpURLConnection) new URL(base + "/api/" + path).openConnection();
     c.setInstanceFollowRedirects(false);
     c.setUseCaches(false);
@@ -200,7 +201,7 @@ final class ServerMenu {
 
   void details(String item, String title) {
     ThemedDialog d = new ThemedDialog(host, title);
-    for (Book b : host.s.books)
+    for (Book b : host.s.available())
       if (b.remote.equals(Index.fingerprint(base, item))) {
         d.message(
             "Downloaded. Receiving replaces your position if available. Sending updates server"

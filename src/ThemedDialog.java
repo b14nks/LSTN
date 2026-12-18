@@ -29,6 +29,7 @@ final class ThemedDialog extends Dialog {
     setCanceledOnTouchOutside(true);
     Window window = getWindow();
     window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+    if(host.guard.active())window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     window.setDimAmount(.60f);
     window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -80,7 +81,7 @@ final class ThemedDialog extends Dialog {
     if (host.openDialog != null && host.openDialog != this) host.openDialog.dismiss();
     restyle();
     host.openDialog = this;
-    super.show();
+    super.show();if(host.guard.blocked)hide();
     if (field != null) field.requestFocus();
   }
 

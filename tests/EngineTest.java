@@ -116,6 +116,27 @@ class EngineTest {
 
   public static void main(String[] args) throws Exception {
     update16();
+    check(Listening.afterPause(18000, 10, true, true) == 13000);
+    check(Listening.afterPause(3000, 4000000, true, false) == 0);
+    check(Listening.afterPause(18000, 4000000, false, true) == 3000);
+    check(Listening.afterPause(18000, 30, false, false) == 18000);
+    Book example = new Book();
+    example.duration = 50000;
+    example.chapters.put(0, "1");
+    example.chapters.put(20000, "2");
+    example.chapters.put(30000, "3");
+    check(
+        example.stopAfter(1) == 20000
+            && example.stopAfter(2) == 30000
+            && example.stopAfter(6) == 50000);
+    check(Scan.key("Story/CD 01/02.mp3").equals("Story/"));
+    check(Scan.key("Story - 01.mp3").equals(Scan.key("Story - 02.mp3")));
+    check(!Scan.key("A.m4b").equals(Scan.key("B.m4b")));
+    example.hidden = "Private";
+    check(!example.visible());
+    example.hidden = "";
+    example.archived = true;
+    check(!example.visible());
     library();
     java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 18);
     Book a1 = new Book(), a2 = new Book();

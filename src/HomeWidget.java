@@ -38,6 +38,9 @@ public class HomeWidget extends AppWidgetProvider {
   }
 
   static void update(Context c, List<Book> books, Book current, boolean playing) {
+    books = new ArrayList<>(books);
+    books.removeIf(x -> !x.visible());
+    if (current != null && !current.visible()) current = null;
     AppWidgetManager manager = AppWidgetManager.getInstance(c);
     if (manager == null) return;
     for (Class<?> type : new Class<?>[] {HomeWidget.class, Shelf.class}) {

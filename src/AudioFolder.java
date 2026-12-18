@@ -22,6 +22,7 @@ final class AudioFolder {
   String name = "Audiobook folder";
   final ArrayList<Track> tracks = new ArrayList<>();
   int known, skipped, inaccessible;
+  final Map<String, Uri> artwork = new HashMap<>();
 
   AudioFolder(Context context, Uri tree) {
     this.tree = tree;
@@ -91,6 +92,11 @@ final class AudioFolder {
           paths.put(child, path + "/");
           if (MIME_TYPE_DIR.equals(type)) {
             pending.add(child);
+            continue;
+          }
+          if (file.toLowerCase(Locale.ROOT)
+              .matches("(cover|folder|front|albumart|artwork)[.](jpe?g|png|webp)")) {
+            artwork.put(paths.get(id), buildDocumentUriUsingTree(tree, child));
             continue;
           }
           if (!Index.audioCandidate(file, type)) {

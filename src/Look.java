@@ -58,6 +58,8 @@ final class Look {
     return null;
   }
 
+  Look black;
+
   static Look current(Context c) {
     android.content.SharedPreferences prefs = c.getSharedPreferences("player", 0);
     String mode = prefs.getString("theme", ThemePolicy.DEVICE);
@@ -65,6 +67,20 @@ final class Look {
     boolean dark =
         (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
             == Configuration.UI_MODE_NIGHT_YES;
-    return find(c, ThemePolicy.resolve(mode, last, dark, name -> find(c, name) != null));
+    Look base = find(c, ThemePolicy.resolve(mode, last, dark, name -> find(c, name) != null));
+    if (!prefs.getBoolean("amoled", false) || Color.luminance(base.bg) > .25) return base;
+    if (base.black == null)
+      base.black =
+          new Look(
+              base.name,
+              Color.BLACK,
+              base.panel,
+              base.fg,
+              base.muted,
+              base.accent,
+              base.secondary,
+              base.line,
+              base.radius);
+    return base.black;
   }
 }

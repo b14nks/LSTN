@@ -16,12 +16,15 @@ final class Vault {
     h = main;
   }
 
-  static final int SAVE = 62, READ = 63, MD = 64, TXT = 65;
+  static final int SAVE = 62, READ = 63, MD = 64, TXT = 65, OPTIONS = 66, CSV = 67;
   static final String FLAGS =
       "grid fitCover compact rewind silence haptics focusCover coverGestures fine autoplay fade"
           + " shake recover swipe noDuplicates continue localOnly offline noHistory noStats preview"
-          + " bookSeek";
-  static final String INTS = "columns sleepMinutes shakeThreshold minutesBack gain back forward";
+          + " bookSeek fixedRewind finishChapter amoled seriesProgress animated transitions edge"
+          + " markerShape chapterNumbers speech disconnect booksGoal";
+  static final String INTS =
+      "columns sleepMinutes shakeThreshold minutesBack gain back forward idle pitch preset0 preset1"
+          + " preset2 preset3 preset4 goal period";
   static final String STRINGS =
       "theme krnlPreset libraryOrder libraryFilter tool0 tool1 tool2 tool3";
   int request;
@@ -33,6 +36,8 @@ final class Vault {
         "Back up book details, positions, bookmarks, history, statistics and settings. Audio files"
             + " and cover images stay separate. Reimport the same audio before restoring on another"
             + " device.");
+    d.option("Scheduled backups", false, null, () -> AutoBackup.menu(h));
+    d.option("Export settings only", false, null, () -> pick(OPTIONS, "LSTN-settings.lstn"));
     d.option("Create backup", false, null, () -> pick(SAVE, "LSTN-backup.lstn"));
     d.option("Restore from file", false, null, () -> pick(READ, null));
     d.action("Close", null);
@@ -53,9 +58,9 @@ final class Vault {
             .setType(
                 name == null
                     ? "*/*"
-                    : id == SAVE
+                    : id == SAVE || id == OPTIONS
                         ? "application/octet-stream"
-                        : id == MD ? "text/markdown" : "text/plain");
+                        : id == CSV ? "text/csv" : id == MD ? "text/markdown" : "text/plain");
     if (name != null) i.putExtra(Intent.EXTRA_TITLE, name);
     try {
       h.startActivityForResult(i, id);
@@ -65,7 +70,7 @@ final class Vault {
   }
 
   boolean result(int id, int code, Intent data) {
-    if (id < SAVE || id > TXT) return false;
+    if (id < SAVE || id > CSV) return false;
     if (code == Activity.RESULT_OK
         && data != null
         && data.getData() != null
@@ -82,6 +87,10 @@ final class Vault {
     Uri dest = uri;
     int id = request;
     uri = null;
+    if (id == CSV) {
+      Reports.export(h, dest);
+      return;
+    }
     if (id == MD || id == TXT) {
       export(dest, id, null);
       return;
@@ -91,7 +100,7 @@ final class Vault {
         id == READ
             ? "Enter the password if encrypted. Leave blank for plain backups."
             : "Leave blank to save readable data. A lost password cannot be recovered.");
-    EditText pass = password(d), confirm = id == SAVE ? password(d) : null;
+    EditText pass = password(d), confirm = id != READ ? password(d) : null;
     if (confirm != null) confirm.setHint("Repeat password");
     d.action("Cancel", null);
     d.action(
@@ -131,8 +140,8 @@ final class Vault {
     h.s.save();
     Map<String, ?> prefs = h.s.prefs.getAll();
     StringBuilder notes = new StringBuilder();
-    if (id != SAVE)
-      for (Book x : h.s.books)
+    if (id == MD || id == TXT)
+      for (Book x : h.s.publicBooks())
         if (!x.marks.isEmpty()) {
           notes.append(id == MD ? "## " : "").append(x.name()).append("\n\n");
           for (int at : x.marks.keySet())
@@ -150,21 +159,8 @@ final class Vault {
         "Saving file",
         () -> {
           byte[] data;
-          if (id == SAVE) {
-            JSONObject obj = new JSONObject(), settings = new JSONObject();
-            JSONArray books = new JSONArray();
-            Set<String> allowed = keys();
-            for (String k : prefs.keySet())
-              if (k.startsWith("book.")) books.put(new JSONObject((String) prefs.get(k)));
-              else if (allowed.contains(k)) settings.put(k, prefs.get(k));
-            data =
-                obj.put("lstn", 1)
-                    .put("settings", settings)
-                    .put("books", books)
-                    .toString()
-                    .getBytes(StandardCharsets.UTF_8);
-            if (password.length > 0) data = BackupCodec.crypt(data, password, true);
-            if (data.length > BackupCodec.LIMIT) throw new IOException();
+          if (id == SAVE || id == OPTIONS) {
+            data = encode(prefs, id == SAVE, password);
           } else data = notes.toString().getBytes(StandardCharsets.UTF_8);
           try (OutputStream out = h.getContentResolver().openOutputStream(dest, "wt")) {
             out.write(data);
@@ -172,6 +168,25 @@ final class Vault {
           return () -> h.message("File saved");
         },
         "Could not save. Check storage and the 16 MB backup limit.");
+  }
+
+  static byte[] encode(Map<String, ?> prefs, boolean includeBooks, char[] password)
+      throws Exception {
+    JSONObject obj = new JSONObject(), settings = new JSONObject();
+    JSONArray books = new JSONArray();
+    Set<String> allowed = keys();
+    for (String k : prefs.keySet())
+      if (includeBooks && k.startsWith("book.")) books.put(new JSONObject((String) prefs.get(k)));
+      else if (allowed.contains(k)) settings.put(k, prefs.get(k));
+    byte[] data =
+        obj.put("lstn", 1)
+            .put("settings", settings)
+            .put("books", books)
+            .toString()
+            .getBytes(StandardCharsets.UTF_8);
+    if (password.length > 0) data = BackupCodec.crypt(data, password, true);
+    if (data.length > BackupCodec.LIMIT) throw new IOException();
+    return data;
   }
 
   void read(Uri dest, char[] password) {
@@ -245,6 +260,7 @@ final class Vault {
     p.setSleep(0);
     p.release();
     p.undo = -1;
+    p.sound.reset();
     SharedPreferences.Editor e = p.prefs.edit();
     for (String k : keys()) {
       e.remove(k);
@@ -256,7 +272,22 @@ final class Vault {
       } else if (Arrays.asList(INTS.split(" ")).contains(k) || k.startsWith("color.")) {
         int n = settings.optInt(k, -1);
         int min = 1, max = 99;
-        if (k.equals("columns")) {
+        if (k.equals("goal")) {
+          min = 0;
+          max = 9999;
+        } else if (k.equals("period")) {
+          min = 0;
+          max = 3;
+        } else if (k.startsWith("preset")) {
+          min = 10;
+          max = 60;
+        } else if (k.equals("pitch")) {
+          min = 80;
+          max = 120;
+        } else if (k.equals("idle")) {
+          min = 0;
+          max = 240;
+        } else if (k.equals("columns")) {
           min = 2;
           max = 3;
         } else if (k.equals("sleepMinutes")) max = 1440;
@@ -284,6 +315,8 @@ final class Vault {
     for (Book old : pairs.keySet()) {
       Book x = pairs.get(old);
       x.id = old.id;
+      x.archived = old.archived;
+      if (!old.hidden.isEmpty()) x.hidden = old.hidden;
       x.tracks = old.tracks;
       x.remote = old.remote;
       x.sources.clear();
@@ -293,6 +326,7 @@ final class Vault {
       e.putString("book." + x.id, x.data());
     }
     e.apply();
+    if (p.book != null && !p.book.visible()) p.select(p.first());
     KrnlThemeReceiver.select(h, p.prefs.getString("theme", ThemePolicy.DEVICE));
     h.server = null;
     h.filter = null;

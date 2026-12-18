@@ -20,7 +20,20 @@ class Book {
   boolean custom, rewind, silence, generated;
   float rate = 1;
   int gain, back = 20, forward = 20, timerStart = -1, timerStop = -1;
-  long queued;
+  long queued, longest, savedTime, finishedAt;
+  boolean favorite, archived;
+  Boolean fixedOverride;
+  String hidden = "";
+
+  boolean visible() {
+    return hidden.isEmpty() && !archived;
+  }
+
+  int stopAfter(int count) {
+    int end = chapterEnd(pos);
+    while (--count > 0 && end < duration) end = chapterEnd(end);
+    return end;
+  }
 
   String display() {
     return number.isEmpty() ? name() : "#" + number + "  " + name();
@@ -46,7 +59,7 @@ class Book {
   static Book next(List<Book> books, Book current, boolean seriesOnly) {
     Book result = null;
     for (Book x : books) {
-      if (x == current || x.status() == Status.FINISHED) continue;
+      if (!x.visible() || x == current || x.status() == Status.FINISHED) continue;
       if (seriesOnly) {
         if (current.series.isEmpty()
             || !current.series.equalsIgnoreCase(x.series)
@@ -164,6 +177,13 @@ class Book {
     gain = Math.max(0, Math.min(12, j.optInt("gain")));
     back = seconds(j.optInt("back", 20));
     forward = seconds(j.optInt("forward", 20));
+    longest = j.optLong("longest");
+    savedTime = j.optLong("savedTime");
+    finishedAt = j.optLong("finishedAt");
+    if (j.has("fixedOverride")) fixedOverride = j.optBoolean("fixedOverride");
+    favorite = j.optBoolean("favorite");
+    archived = j.optBoolean("archived");
+    hidden = j.optString("hidden", "");
     queued = j.optLong("queued");
     timerStart = j.optInt("timerStart", -1);
     timerStop = j.optInt("timerStop", -1);
@@ -223,6 +243,13 @@ class Book {
           .put("back", back)
           .put("forward", forward)
           .put("queued", queued)
+          .put("longest", longest)
+          .put("savedTime", savedTime)
+          .put("finishedAt", finishedAt)
+          .put("fixedOverride", fixedOverride)
+          .put("favorite", favorite)
+          .put("hidden", hidden)
+          .put("archived", archived)
           .put("timerStart", timerStart)
           .put("timerStop", timerStop)
           .put("title", title)

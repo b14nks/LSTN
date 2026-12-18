@@ -45,7 +45,8 @@ final class FolderMenu {
         false,
         null,
         () -> {
-          new AudioFolder(host, saved).release();
+          if (!saved.toString().equals(prefs.getString("backupTree", "")))
+            new AudioFolder(host, saved).release();
           prefs.edit().remove(AudioFolder.KEY).remove(AudioFolder.NAME).apply();
           host.render();
           host.s.toast("Folder access removed. Imported books are unchanged.");
@@ -70,7 +71,10 @@ final class FolderMenu {
         host.getContentResolver().takePersistableUriPermission(tree, AudioFolder.READ);
         persistent = true;
         prefs.edit().putString(AudioFolder.KEY, tree.toString()).remove(AudioFolder.NAME).apply();
-        if (saved != null && !tree.equals(saved)) new AudioFolder(host, saved).release();
+        if (saved != null
+            && !tree.equals(saved)
+            && !saved.toString().equals(prefs.getString("backupTree", "")))
+          new AudioFolder(host, saved).release();
         host.render();
       } catch (SecurityException ignored) {
         // Some document providers only allow a one-time scan.
@@ -105,6 +109,12 @@ final class FolderMenu {
             + (folder.inaccessible > 0 ? "\nSome items were unavailable. Try scanning again." : "")
             + (!remember ? "\nOne-time scan. This provider did not grant ongoing access." : "");
     d.message(summary);
+    if (!files.isEmpty())
+      d.option(
+          "Review suggested books",
+          false,
+          null,
+          () -> new Scan(host, folder, () -> review(folder, remember)).review());
     d.action("Close", null);
     if (!files.isEmpty()) {
       ListView list = new ListView(host);
@@ -192,6 +202,11 @@ final class FolderMenu {
     ThemedDialog d = new ThemedDialog(host, "Add to library");
     d.message("LSTN will save a private copy on this device. The original files stay in place.");
     if (files.size() > 1) {
+      d.option(
+          "Group selected files by book",
+          false,
+          null,
+          () -> new Scan(host, folder, () -> review(folder, remember)).review());
       d.option(
           "Add " + files.size() + " separate books", false, null, () -> importFiles(files, null));
       d.option(

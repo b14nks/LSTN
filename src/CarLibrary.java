@@ -41,7 +41,7 @@ public final class CarLibrary extends MediaBrowserService {
   public void onLoadChildren(String parent, Result<List<MediaItem>> result) {
     List<MediaItem> items = new ArrayList<>();
     if (player != null && player.enabled("auto") && "books".equals(parent)) {
-      for (Book b : LibraryOrder.PLAYED.sorted(player.books)) {
+      for (Book b : LibraryOrder.PLAYED.sorted(player.available())) {
         MediaDescription d =
             new MediaDescription.Builder()
                 .setMediaId(b.id)

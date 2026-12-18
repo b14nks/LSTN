@@ -1,6 +1,10 @@
 package local.lstn;
 
 final class Listening {
+  static int afterPause(int pos, long elapsed, boolean fixed, boolean smart) {
+    return fixed ? Math.max(0, pos - 5000) : smart ? resume(pos, elapsed) : pos;
+  }
+
   static int resume(int position, long pauseMs) {
     int back =
         pauseMs >= 3600000

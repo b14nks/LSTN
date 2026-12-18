@@ -40,7 +40,7 @@ final class SleepMotion implements SensorEventListener {
       boolean resume = p.grace > now;
       if (resume) {
         p.grace = 0;
-        p.book.pausedAt = 0;
+        if(!p.fixed())p.book.pausedAt = 0;
       }
       p.setSleep(10);
       if (resume) p.play();

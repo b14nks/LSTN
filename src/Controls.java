@@ -28,7 +28,7 @@ final class Controls {
     sw.setTextColor(l.fg);
     sw.setMinHeight(h.dp(50));
     sw.setSwitchPadding(h.dp(12));
-    sw.setChecked(p.enabled(key));
+    sw.setChecked(key.equals("fixedRewind") ? p.fixed() : p.enabled(key));
     int[][] states = {{android.R.attr.state_checked}, {}};
     sw.setThumbTintList(new ColorStateList(states, new int[] {l.accent, l.muted}));
     sw.setTrackTintList(new ColorStateList(states, new int[] {l.secondary, l.line}));
@@ -127,7 +127,7 @@ final class Controls {
             n -> speed.setText(h.rateLabel((n + 10) / 20f)),
             n -> p.rate((n + 10) / 20f));
     LinearLayout presets = h.row(c);
-    for (int n : new int[] {20, 25, 30, 35, 40}) {
+    for (int n : p.sound.presets()) {
       TextView t =
           h.button(
               presets,
@@ -166,7 +166,8 @@ final class Controls {
     TextView quiet = h.label(c, "Lower your device volume before boosting.", 12, l.muted);
     quiet.setGravity(Gravity.START);
     h.divider(c);
-    toggle(c, "rewind", "Smart rewind", null);
+    d.option("Resume   /   " + p.sound.mode(), false, null, () -> p.sound.rewind(h));
+    d.option("Pitch, speech and repeat", false, null, () -> p.sound.menu(h));
     toggle(c, "silence", "Skip silence", p::analyze);
     d.option(
         "Skip intervals   -" + p.seconds(false) + "s   +" + p.seconds(true) + "s",
@@ -205,6 +206,7 @@ final class Controls {
           16,
           l.accent);
     h.button(c, "End of chapter", true, () -> p.setSleep(-1));
+    d.option("Stop after more chapters", false, null, () -> p.sound.chapters(h));
     int preferred = p.prefs.getInt("sleepMinutes", 30);
     for (int start : new int[] {0, 3}) {
       LinearLayout line = h.row(c);
