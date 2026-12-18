@@ -2,7 +2,7 @@
 
 An Android audiobook player for listening to your own files. No account required.
 
-[Download LSTN 1.2.1 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v1.2.1)
+[Download LSTN 1.2.2 for Android 8 or newer](https://github.com/b14nks/LSTN/releases/tag/v1.2.2)
 
 ## Listening
 
@@ -18,7 +18,11 @@ In **Library**, tap **Add book**. Select one DRM-free audiobook or multiple trac
 
 Tap the magnifying glass in **Library** to search titles and authors on your device. Combine parts of a title and author in any order. Tap **×** to return to the full list.
 
-Tap the sort icon beside Search to order books by title (A–Z or Z–A), author, listening progress or duration. The default is title A–Z. LSTN remembers your choice, including when you search.
+Tap **All books** beside the library heading to filter by **Not started**, **In progress** or **Finished**. Tap **⋯ → Status** on a book to change its status without moving your listening position or clearing bookmarks and history. Starting playback again switches the book to In progress. Reaching the end marks it Finished.
+
+The sort icon beside Search opens **Sort & filter**. Choose **Recently played**, **Recently added**, title (A–Z or Z–A), author, listening progress or duration. The default is title A–Z. LSTN remembers the filter and sort order and applies both to search results.
+
+Recently played uses playback starts, not opening a book or skipping. For older imports, LSTN uses the latest play still in the book's history and estimates the import date from the first private audio file. Books without a known date sort last.
 
 ## Audiobook folder
 

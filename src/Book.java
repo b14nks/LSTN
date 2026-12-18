@@ -15,6 +15,49 @@ import org.json.*;
 class Book {
   String id = UUID.randomUUID().toString(), title = "", author = "", fallback;
   int duration, pos;
+  long addedAt, playedAt;
+
+  enum Status {
+    NEW("Not started"),
+    ACTIVE("In progress"),
+    FINISHED("Finished");
+    final String label;
+
+    Status(String label) {
+      this.label = label;
+    }
+  }
+
+  Status marked;
+
+  Status status() {
+    if (marked != null) return marked;
+    if (duration > 0 && pos >= duration) return Status.FINISHED;
+    return pos > 0 || playedAt > 0 ? Status.ACTIVE : Status.NEW;
+  }
+
+  void started(long now) {
+    playedAt = now;
+    marked = null;
+  }
+
+  void reached(int end) {
+    pos = end;
+    if (end >= duration) marked = null;
+  }
+
+  // Before 1.2.2 only the bounded listening history recorded play times.
+  long previousPlay() {
+    for (String row : history) {
+      if (!row.endsWith("|Played")) continue;
+      try {
+        return Long.parseLong(row.substring(row.indexOf('|') + 1, row.lastIndexOf('|')));
+      } catch (IllegalArgumentException | IndexOutOfBoundsException ignored) {
+      }
+    }
+    return 0;
+  }
+
   TreeMap<Integer, String> tracks = new TreeMap<>(),
       chapters = new TreeMap<>(),
       marks = new TreeMap<>();
@@ -54,6 +97,10 @@ class Book {
     load(j.getJSONObject("marks"), marks);
     JSONArray a = j.getJSONArray("history");
     for (int i = 0; i < a.length(); i++) history.add(a.getString(i));
+    addedAt = j.optLong("addedAt", 0);
+    playedAt = j.has("playedAt") ? j.optLong("playedAt", 0) : previousPlay();
+    for (Status value : Status.values())
+      if (value.name().equals(j.optString("marked"))) marked = value;
     JSONArray ids = j.optJSONArray("sources");
     if (ids != null) for (int i = 0; i < ids.length(); i++) sources.add(ids.getString(i));
   }
@@ -81,6 +128,9 @@ class Book {
           .put("author", author)
           .put("duration", duration)
           .put("pos", pos)
+          .put("addedAt", addedAt)
+          .put("playedAt", playedAt)
+          .put("marked", marked == null ? null : marked.name())
           .put("tracks", encode(tracks))
           .put("chapters", encode(chapters))
           .put("marks", encode(marks))
@@ -177,5 +227,6 @@ class Book {
         r.release();
       }
     }
+    addedAt = System.currentTimeMillis();
   }
 }

@@ -41,6 +41,8 @@ public class Main extends Activity {
       new ServiceConnection() {
         public void onServiceConnected(ComponentName name, IBinder binder) {
           s = ((Player.Link) binder).get();
+          for (Book.Status status : Book.Status.values())
+            if (status.name().equals(s.prefs.getString("libraryFilter", null))) filter = status;
           s.changed = Main.this::render;
           render();
           if (pendingFolder != null) {
@@ -636,7 +638,7 @@ public class Main extends Activity {
   void searchBar(LinearLayout top) {
     EditText input = search = new EditText(this);
     input.setSingleLine();
-    input.setHint("Title or author");
+    input.setHint(filter == null ? "Title or author" : "Search · " + filter.label);
     input.setTextColor(l.fg);
     input.setHintTextColor(l.muted);
     input.setTypeface(l.font);
@@ -663,14 +665,45 @@ public class Main extends Activity {
     return LibraryOrder.valueOf(s.prefs.getString("libraryOrder", LibraryOrder.TITLE.name()));
   }
 
+  Book.Status filter;
+
+  String filterName() {
+    return filter == null ? "All books" : filter.label;
+  }
+
+  void resetShelf() {
+    shelf = null;
+    firstRow = rowOffset = savedRow = savedOffset = 0;
+    render();
+  }
+
+  void filterMenu() {
+    hideKeyboard();
+    ThemedDialog menu = new ThemedDialog(this, "Filter books");
+    menu.option("All books", filter == null, null, () -> setFilter(null));
+    for (Book.Status status : Book.Status.values()) {
+      menu.option(status.label, status == filter, null, () -> setFilter(status));
+    }
+    menu.action("Cancel", null);
+    menu.show();
+  }
+
+  void setFilter(Book.Status status) {
+    filter = status;
+    s.prefs.edit().putString("libraryFilter", status == null ? null : status.name()).apply();
+    resetShelf();
+  }
+
   void sortButton(LinearLayout top) {
     iconButton(
         top,
         R.drawable.ic_sort,
-        "Sort books by " + order().label,
+        "Sort and filter. " + filterName() + ", " + order().label,
         () -> {
           hideKeyboard();
-          ThemedDialog menu = new ThemedDialog(this, "Sort books by");
+          ThemedDialog menu = new ThemedDialog(this, "Sort & filter");
+          menu.option("Filter  ·  " + filterName(), false, null, this::filterMenu);
+          menu.message("Sort by");
           for (LibraryOrder choice : LibraryOrder.values()) {
             menu.option(
                 choice.label,
@@ -679,9 +712,7 @@ public class Main extends Activity {
                 () -> {
                   if (choice == order()) return;
                   s.prefs.edit().putString("libraryOrder", choice.name()).apply();
-                  shelf = null;
-                  firstRow = rowOffset = savedRow = savedOffset = 0;
-                  render();
+                  resetShelf();
                 });
           }
           menu.action("Cancel", null);
@@ -690,6 +721,9 @@ public class Main extends Activity {
   }
 
   void renderShelf() {
+    List<Book> results = order().sorted(s.books);
+    List<Book> visible = new ArrayList<>();
+    LibraryOrder.filter(results, query, filter, visible);
     if (query == null) {
       LinearLayout heading = row(root);
       heading.setPadding(dp(16), 0, dp(16), 0);
@@ -697,7 +731,20 @@ public class Main extends Activity {
       title.setGravity(Gravity.START);
       title.setTypeface(l.font, Typeface.BOLD);
       TextView count =
-          label(heading, s.books.size() == 1 ? "1 book" : s.books.size() + " books", 13, l.muted);
+          label(
+              heading,
+              filterName() + " · " + visible.size(),
+              13,
+              filter == null ? l.muted : l.accent);
+      if (b != null) {
+        count.setCompoundDrawablesRelative(
+            null, null, glyph(R.drawable.ic_down, 16, l.muted), null);
+        count.setCompoundDrawablePadding(dp(4));
+        touch(
+            count,
+            "Filter library. " + filterName() + ", " + visible.size() + " books",
+            this::filterMenu);
+      } else count.setVisibility(View.GONE);
       count.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
       count.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
       if (getResources().getConfiguration().screenHeightDp < 430) heading.setVisibility(View.GONE);
@@ -734,9 +781,6 @@ public class Main extends Activity {
         return;
       }
     }
-    List<Book> results = order().sorted(s.books);
-    List<Book> visible = new ArrayList<>();
-    LibraryOrder.filter(results, query, visible);
     shelf = new ListView(this);
     shelf.setDivider(new ColorDrawable(l.line));
     shelf.setDividerHeight(dp(1));
@@ -763,16 +807,24 @@ public class Main extends Activity {
         };
     shelf.setAdapter(adapter);
     root.addView(shelf, new LinearLayout.LayoutParams(-1, 0, 1));
+    TextView empty =
+        label(
+            root,
+            filter == null
+                ? "No matching books"
+                : "No matches in “" + filterName() + "”\nShow all books",
+            16,
+            filter == null ? l.muted : l.accent);
+    if (filter != null) touch(empty, null, () -> setFilter(null));
+    empty.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1));
+    empty.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    shelf.setEmptyView(empty);
     if (search != null) {
       matchCount = label(root, "", 12, l.muted);
       root.removeView(matchCount);
       root.addView(matchCount, 1);
       matchCount.setVisibility(View.GONE);
       showMatchCount(visible.size());
-      TextView empty = label(root, "No matching books", 16, l.muted);
-      empty.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1));
-      empty.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-      shelf.setEmptyView(empty);
       search.addTextChangedListener(
           new TextWatcher() {
             public void beforeTextChanged(CharSequence t, int start, int count, int after) {}
@@ -781,7 +833,7 @@ public class Main extends Activity {
 
             public void afterTextChanged(Editable t) {
               query = t.toString();
-              LibraryOrder.filter(results, query, visible);
+              LibraryOrder.filter(results, query, filter, visible);
               showMatchCount(visible.size());
               adapter.notifyDataSetChanged();
               firstRow = rowOffset = 0;
@@ -890,7 +942,10 @@ public class Main extends Activity {
 
     void updateProgress() {
       meter.setProgress(percent(book));
-      progress.setText(percent(book) + "%");
+      progress.setText(
+          book.marked != null || book.status() == Book.Status.FINISHED
+              ? book.status().label
+              : percent(book) + "%");
     }
   }
 
@@ -1166,50 +1221,69 @@ public class Main extends Activity {
         });
   }
 
+  void markStatus(Book x) {
+    ThemedDialog dialog = new ThemedDialog(this, "Listening status");
+    dialog.message(
+        "Your listening position stays saved. Starting playback updates the status again.");
+    for (Book.Status status : Book.Status.values()) {
+      dialog.option(
+          status.label,
+          x.status() == status,
+          null,
+          () -> {
+            x.marked = status;
+            s.save(x);
+            render();
+            s.toast("Marked as " + status.label);
+          });
+    }
+    dialog.action("Cancel", null);
+    dialog.show();
+  }
+
   void bookOptions(Book x) {
-    ArrayList<String> actions = new ArrayList<>(Arrays.asList("Edit title", "Edit author"));
+    ThemedDialog menu = new ThemedDialog(this, x.name());
+    menu.option("Status  ·  " + x.status().label, false, null, () -> markStatus(x));
+    menu.option("Edit title", false, null, () -> editBook(x, true));
+    menu.option("Edit author", false, null, () -> editBook(x, false));
     if (Index.lookup(x.title, x.author, x.art(this).exists()))
-      actions.add("Find missing details online");
-    actions.add("Remove from library");
-    choose(
-        x.name(),
-        actions.toArray(new String[0]),
-        i -> {
-          if (i < 2) {
-            input(
-                i == 0 ? "Book title" : "Author",
-                i == 0 ? x.name() : x.author,
-                i == 0 ? "Title" : "Author",
-                value -> {
-                  if (i == 0) x.title = value;
-                  else x.author = value;
-                  s.save(x);
-                  render();
-                });
-            return;
-          }
-          if (i < actions.size() - 1) {
-            search(x);
-            return;
-          }
-          ThemedDialog dialog = new ThemedDialog(this, "Remove book?");
-          dialog.message(
-              "Remove “"
-                  + x.name()
-                  + "” and delete its private copy, bookmarks and history? Your original files stay"
-                  + " in place.");
-          dialog.action("Cancel", null);
-          dialog.action(
-              "Remove",
-              () -> {
-                s.books.remove(x);
-                if (x == b) s.select(s.books.isEmpty() ? null : s.books.get(0));
-                s.prefs.edit().remove("book." + x.id).apply();
-                x.delete(this);
-                render();
-              });
-          dialog.show();
+      menu.option("Find missing details online", false, null, () -> search(x));
+    menu.option("Remove from library", false, null, () -> confirmRemove(x));
+    menu.action("Cancel", null);
+    menu.show();
+  }
+
+  void editBook(Book x, boolean title) {
+    input(
+        title ? "Book title" : "Author",
+        title ? x.name() : x.author,
+        title ? "Title" : "Author",
+        value -> {
+          if (title) x.title = value;
+          else x.author = value;
+          s.save(x);
+          render();
         });
+  }
+
+  void confirmRemove(Book x) {
+    ThemedDialog dialog = new ThemedDialog(this, "Remove book?");
+    dialog.message(
+        "Remove “"
+            + x.name()
+            + "” and delete its private copy, bookmarks and history? Your original files stay"
+            + " in place.");
+    dialog.action("Cancel", null);
+    dialog.action(
+        "Remove",
+        () -> {
+          s.books.remove(x);
+          if (x == b) s.select(s.books.isEmpty() ? null : s.books.get(0));
+          s.prefs.edit().remove("book." + x.id).apply();
+          x.delete(this);
+          render();
+        });
+    dialog.show();
   }
 
   void pick() {

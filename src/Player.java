@@ -63,6 +63,9 @@ public class Player extends Service {
       if (key.startsWith("book.")) {
         try {
           Book b = new Book(prefs.getString(key, ""));
+          // Older imports have no timestamp. The private audio copy dates from import.
+          if (b.addedAt == 0 && !b.tracks.isEmpty())
+            b.addedAt = new File(b.dir(this), b.tracks.firstEntry().getValue()).lastModified();
           books.add(b);
           if (b.id.equals(prefs.getString("selected", ""))) book = b;
         } catch (Exception ignored) {
@@ -218,9 +221,13 @@ public class Player extends Service {
 
   void play() {
     if (book == null || playing) return;
+    int previous = book.pos;
     if (book.pos >= book.duration) book.pos = 0;
-    log("Played");
     start();
+    if (playing) {
+      book.started(System.currentTimeMillis());
+      log("Played");
+    } else book.pos = previous;
     save();
     refresh();
   }
@@ -247,14 +254,14 @@ public class Player extends Service {
               int end = next == null ? book.duration : next;
               if (next == null || (sleepAt >= 0 && end >= sleepAt)) {
                 pause();
-                book.pos = end;
+                book.reached(end);
                 sleepAt = -1;
                 deadline = 0;
                 release();
                 save();
                 refresh();
               } else {
-                book.pos = end;
+                book.reached(end);
                 start();
                 save();
                 refresh();
@@ -360,7 +367,7 @@ public class Player extends Service {
               int at = sleepAt;
               sleepAt = -1;
               pause();
-              book.pos = at;
+              book.reached(at);
               save();
               refresh();
             }

@@ -26,12 +26,38 @@ class EngineTest {
     check(LibraryOrder.LONG.sorted(books).get(0) == ten);
     check(books.get(0) == ten);
     List<Book> results = new ArrayList<>();
-    LibraryOrder.filter(books, "  AUST  10 ", results);
+    LibraryOrder.filter(books, "  AUST  10 ", null, results);
     check(results.equals(Collections.singletonList(ten)));
-    LibraryOrder.filter(books, "unknown", results);
+    LibraryOrder.filter(books, "unknown", null, results);
     check(results.isEmpty());
-    LibraryOrder.filter(books, " ", results);
+    LibraryOrder.filter(books, " ", null, results);
     check(results.equals(books));
+    two.addedAt = 50;
+    ten.addedAt = 20;
+    check(LibraryOrder.ADDED.sorted(books).get(0) == two);
+    two.history.addAll(Arrays.asList("0|80|Before jump", "1|bad|Played", "0|25|Played"));
+    check(two.previousPlay() == 25);
+    two.started(10);
+    ten.started(20);
+    check(LibraryOrder.PLAYED.sorted(books).get(0) == ten);
+    check(two.status() == Book.Status.ACTIVE);
+    two.marked = Book.Status.NEW;
+    ten.marked = Book.Status.FINISHED;
+    LibraryOrder.filter(books, "aust", Book.Status.NEW, results);
+    check(results.isEmpty());
+    LibraryOrder.filter(books, null, Book.Status.NEW, results);
+    check(results.equals(Collections.singletonList(two)));
+    LibraryOrder.filter(books, "aust", Book.Status.FINISHED, results);
+    check(results.equals(Collections.singletonList(ten)));
+    check(ten.pos == 90 && ten.playedAt == 20);
+    two.started(40);
+    check(two.status() == Book.Status.ACTIVE && two.pos == 70);
+    check(LibraryOrder.PLAYED.sorted(books).get(0) == two);
+    two.reached(100);
+    check(two.status() == Book.Status.FINISHED);
+    two.marked = Book.Status.ACTIVE;
+    check(two.status() == Book.Status.ACTIVE && two.pos == 100);
+    check(new Book().status() == Book.Status.NEW);
   }
 
   public static void main(String[] args) throws Exception {
