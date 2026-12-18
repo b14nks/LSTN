@@ -58,10 +58,73 @@ class EngineTest {
     two.marked = Book.Status.ACTIVE;
     check(two.status() == Book.Status.ACTIVE && two.pos == 100);
     check(new Book().status() == Book.Status.NEW);
+    two.chapters.put(0, "Start");
+    two.chapters.put(40, "Middle");
+    two.chapters.put(80, "Last");
+    check(two.chapterStart(39) == 0 && two.chapterEnd(39) == 40);
+    check(two.chapterStart(40) == 40 && two.chapterEnd(40) == 80);
+    check(two.chapterStart(100) == 80 && two.chapterEnd(100) == 100);
+    ten.chapters.put(0, "Only");
+    check(ten.chapterStart(10) == 0 && ten.chapterEnd(10) == 200);
   }
 
   public static void main(String[] args) throws Exception {
     library();
+    java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 18);
+    Book a1 = new Book(), a2 = new Book();
+    a1.fallback = "One";
+    a2.fallback = "Two";
+    a1.author = "Reader";
+    a2.author = "reader";
+    a1.days.put(today.toString(), 120000L);
+    a2.days.put(today.minusDays(1).toString(), 60000L);
+    a1.days.put(today.minusDays(7).toString(), 10000L);
+    a1.listened = 130000;
+    a2.listened = 60000;
+    a1.duration = a2.duration = 90000;
+    a1.playedAt = 5;
+    a2.playedAt = 6;
+    a2.marked = Book.Status.FINISHED;
+    List<Book> sample = Arrays.asList(a1, a2);
+    Metrics stats = new Metrics(sample, today);
+    check(
+        stats.streak == 2
+            && stats.weekly == 180000
+            && stats.previous == 10000
+            && stats.total == 190000);
+    check(stats.week[6] == 120000 && stats.authors.get("Reader") == 190000 && stats.finished == 1);
+    check(Metrics.unfinished(sample).equals(Collections.singletonList(a1)));
+    check(new Metrics(sample, today.plusDays(2)).streak == 0);
+    check(Listening.resume(16000, 3000) == 16000);
+    check(Listening.resume(16000, 35000) == 11000);
+    check(Listening.resume(12000, 3600000) == 0);
+    check(Listening.resume(20000, 300000) == 10000);
+    check(
+        Listening.volume(22000) == 1f
+            && Listening.volume(7500) == .5f
+            && Listening.volume(-5) == 0f);
+    check(Listening.skipTo(1200, 1000, 5000, 3200) == 3020);
+    check(Listening.skipTo(1200, 1000, 2000, 5000) == 1200);
+    check(Listening.quiet(java.nio.ByteBuffer.allocate(256)));
+    check(!Listening.quiet(java.nio.ByteBuffer.wrap(new byte[] {0, 0, 1, 1})));
+    Book meta = new Book();
+    meta.fallback = "Moby Dick";
+    meta.series = "Ocean stories";
+    meta.narrator = "Jane";
+    meta.chapters.put(0, "Loomings");
+    List<Book> matched = new ArrayList<>();
+    LibraryOrder.filter(Collections.singletonList(meta), "jane ocean loom", null, matched);
+    check(matched.size() == 1 && meta.group("Series").equals("Ocean stories"));
+    check(ServerMenu.endpoint("https://example.org/abs/").equals("https://example.org/abs"));
+    for (String address :
+        Arrays.asList(
+            "http://example.org", "https://bad@example.org", "https://example.org/?token=test")) {
+      try {
+        ServerMenu.endpoint(address);
+        throw new AssertionError();
+      } catch (IOException expected) {
+      }
+    }
     check(
         Index.folderTitle("Books", java.util.Arrays.asList("Novel/2.wav", "Novel/10.wav"))
             .equals("Novel"));

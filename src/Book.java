@@ -15,7 +15,16 @@ import org.json.*;
 class Book {
   String id = UUID.randomUUID().toString(), title = "", author = "", fallback;
   int duration, pos;
-  long addedAt, playedAt;
+  long addedAt, playedAt, pausedAt, listened;
+  final TreeMap<String, Long> days = new TreeMap<>();
+  String series = "", narrator = "", remote = "";
+  final TreeMap<Integer, String> categories = new TreeMap<>();
+  static final String[] TAGS = {"Uncategorized", "Favorite", "Quote", "Note", "Revisit"};
+
+  String group(String key) {
+    String value = "Author".equals(key) ? author : "Narrator".equals(key) ? narrator : series;
+    return Index.fill(value.trim(), "Unknown " + key.toLowerCase(Locale.ROOT));
+  }
 
   enum Status {
     NEW("Not started"),
@@ -66,6 +75,16 @@ class Book {
 
   Book() {}
 
+  int chapterStart(int at) {
+    Integer start = chapters.floorKey(Math.min(at, duration - 1));
+    return start == null ? 0 : start;
+  }
+
+  int chapterEnd(int at) {
+    Integer end = chapters.higherKey(chapterStart(at));
+    return end == null ? duration : Math.min(duration, end);
+  }
+
   String name() {
     return Index.fill(title, fallback);
   }
@@ -90,6 +109,18 @@ class Book {
     title = j.getString("title");
     fallback = j.getString("fallback");
     author = j.getString("author");
+    series = j.optString("series", "");
+    narrator = j.optString("narrator", "");
+    remote = j.optString("remote", "");
+    pausedAt = j.optLong("pausedAt", 0);
+    listened = j.optLong("listened", 0);
+    JSONObject totals = j.optJSONObject("days");
+    if (totals != null)
+      for (Iterator<String> keys = totals.keys(); keys.hasNext(); ) {
+        String date = keys.next();
+        days.put(date, totals.optLong(date));
+      }
+    if (j.has("categories")) load(j.getJSONObject("categories"), categories);
     duration = j.getInt("duration");
     pos = j.getInt("pos");
     load(j.getJSONObject("tracks"), tracks);
@@ -126,6 +157,13 @@ class Book {
           .put("title", title)
           .put("fallback", fallback)
           .put("author", author)
+          .put("series", series)
+          .put("narrator", narrator)
+          .put("remote", remote)
+          .put("pausedAt", pausedAt)
+          .put("listened", listened)
+          .put("days", new JSONObject(days))
+          .put("categories", encode(categories))
           .put("duration", duration)
           .put("pos", pos)
           .put("addedAt", addedAt)
@@ -148,7 +186,11 @@ class Book {
   }
 
   static boolean cover(File file, byte[] data) throws IOException {
-    if (data == null) return false;
+    return cover(file, data, false);
+  }
+
+  static boolean cover(File file, byte[] data, boolean replace) throws IOException {
+    if (data == null || (!replace && file.exists())) return false;
     BitmapFactory.Options o = new BitmapFactory.Options();
     o.inJustDecodeBounds = true;
     BitmapFactory.decodeByteArray(data, 0, data.length, o);
@@ -161,7 +203,7 @@ class Book {
     try (FileOutputStream out = new FileOutputStream(tmp)) {
       if (!b.compress(Bitmap.CompressFormat.JPEG, 90, out)) return false;
     }
-    return !file.exists() && tmp.renameTo(file);
+    return (replace || !file.exists()) && tmp.renameTo(file);
   }
 
   static int audioDuration(MediaMetadataRetriever r) throws IOException {

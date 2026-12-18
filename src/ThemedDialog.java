@@ -237,20 +237,39 @@ final class ThemedDialog extends Dialog {
     return container;
   }
 
+  void center(View item) {
+    scroll.post(
+        () -> {
+          if (!isShowing() || !item.isAttachedToWindow()) return;
+          android.graphics.Rect rect = new android.graphics.Rect();
+          item.getDrawingRect(rect);
+          scroll.offsetDescendantRectToMyCoords(item, rect);
+          scroll.scrollTo(0, Math.max(0, rect.centerY() - scroll.getHeight() / 2));
+        });
+  }
+
   void scrollTop() {
     scroll.scrollTo(0, 0);
   }
 
   void input(String value, String hint, String button, Consumer<String> accept) {
-    field = new EditText(host);
+    field = entry(value, hint, false);
+    action("Cancel", null);
+    action(button, () -> accept.accept(field.getText().toString().trim()));
+    show();
+  }
+
+  EditText entry(String value, String hint, boolean next) {
+    EditText field = new EditText(host);
     field.setSingleLine();
     field.setHint(hint);
     field.setText(value);
     field.setSelection(value.length());
     field.setPadding(host.dp(12), host.dp(14), host.dp(12), host.dp(14));
-    field.setImeOptions(EditorInfo.IME_ACTION_DONE);
-    field.setOnEditorActionListener(
-        (v, id, event) -> id == EditorInfo.IME_ACTION_DONE && submit.performClick());
+    field.setImeOptions(next ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE);
+    if (!next)
+      field.setOnEditorActionListener(
+          (v, id, event) -> id == EditorInfo.IME_ACTION_DONE && submit.performClick());
     host.gap(content, 6);
     content.addView(field, -1, -2);
     styles.add(
@@ -268,8 +287,26 @@ final class ThemedDialog extends Dialog {
             field.setTextCursorDrawable(cursor);
           }
         });
-    action("Cancel", null);
-    action(button, () -> accept.accept(field.getText().toString().trim()));
-    show();
+    return field;
+  }
+
+  void statuses(Book book, Consumer<Book.Status> select) {
+    message("Listening status");
+    LinearLayout group = host.row(content);
+    if (host.getResources().getConfiguration().fontScale > 1.3f)
+      group.setOrientation(LinearLayout.VERTICAL);
+    for (Book.Status status : Book.Status.values()) {
+      boolean selected = book.status() == status;
+      TextView choice = control(group, status.label, selected, () -> select.accept(status));
+      choice.setSelected(selected);
+      choice.setTextSize(13);
+    }
+    host.gap(content, 10);
+    host.divider(content);
+  }
+
+  void separate() {
+    host.gap(content, 6);
+    host.divider(content);
   }
 }

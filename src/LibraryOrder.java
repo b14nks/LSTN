@@ -68,7 +68,17 @@ enum LibraryOrder {
         visible.add(b);
         continue;
       }
-      String key = (b.name() + " " + b.author).toLowerCase(Locale.ROOT);
+      String key =
+          (b.name()
+                  + " "
+                  + b.author
+                  + " "
+                  + b.series
+                  + " "
+                  + b.narrator
+                  + " "
+                  + String.join(" ", b.chapters.values()))
+              .toLowerCase(Locale.ROOT);
       for (String term : terms) if (!key.contains(term)) continue outer;
       visible.add(b);
     }

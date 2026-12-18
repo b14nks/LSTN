@@ -19,6 +19,14 @@ final class CoverArt {
   private Bitmap large;
   private String loaded;
 
+  void invalidate(Book b) {
+    thumbs.remove(b.id);
+    if (b.id.equals(loaded)) {
+      loaded = null;
+      large = null;
+    }
+  }
+
   View view(Context context, Book book, Look look, boolean small) {
     File file = book.art(context);
     Bitmap bitmap = null;

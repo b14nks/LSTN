@@ -19,15 +19,44 @@ import org.json.*;
 
 public class Main extends Activity {
   Player s;
+  String page = "";
+  boolean focused, resumed, wasPlaying;
+  Controls.Ring ring;
+  ImageButton previousChapter, nextChapter;
+
+  void feedback(View view) {
+    if (s != null && s.enabled("haptics"))
+      view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+  }
+
+  void page(String target) {
+    page = target;
+    render();
+  }
+
+  void message(String text) {
+    if (l == null || !resumed || openDialog != null) {
+      Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+      return;
+    }
+    notice(text, "OK", () -> {});
+  }
+
   ThemedDialog openDialog;
   CancellationSignal activeScan;
   Uri pendingFolder;
+  static final int PICK_COVER = 6;
+  Bundle coverDraft;
+  boolean restoreEditor;
   Look l;
   Book b;
   LinearLayout root, body;
   TextView clock, status, sleep, chapter;
   SeekBar bar;
   boolean dragging;
+  boolean chapterMode;
+  int seekStart, seekEnd;
+  View bookmarkNotice;
   Handler h = new Handler(Looper.getMainLooper());
   int tab;
   final SharedPreferences.OnSharedPreferenceChangeListener themeListener =
@@ -44,7 +73,10 @@ public class Main extends Activity {
           for (Book.Status status : Book.Status.values())
             if (status.name().equals(s.prefs.getString("libraryFilter", null))) filter = status;
           s.changed = Main.this::render;
+          s.feedback = Main.this::message;
           render();
+          widgetIntent();
+          if (restoreEditor) resumeEditor();
           if (pendingFolder != null) {
             new FolderMenu(Main.this).scan(pendingFolder, true);
             pendingFolder = null;
@@ -60,10 +92,15 @@ public class Main extends Activity {
   public void onCreate(Bundle state) {
     super.onCreate(state);
     if (state != null) {
+      grouping = state.getString("grouping", "");
+      group = state.getString("group", "");
+      coverDraft = state.getBundle("coverDraft");
       browsing = state.getBoolean("library");
       query = state.getString("query");
       savedRow = state.getInt("savedRow");
       savedOffset = state.getInt("savedOffset");
+      page = state.getString("page", "");
+      focused = state.getBoolean("focus");
       firstRow = state.getInt("row");
       rowOffset = state.getInt("offset");
     }
@@ -85,9 +122,13 @@ public class Main extends Activity {
   }
 
   protected void onDestroy() {
+    dismissNotice();
     if (activeScan != null) activeScan.cancel();
     getSharedPreferences("player", 0).unregisterOnSharedPreferenceChangeListener(themeListener);
-    if (s != null) s.changed = null;
+    if (s != null) {
+      s.changed = null;
+      s.feedback = null;
+    }
     if (openDialog != null) openDialog.dismiss();
     unbindService(connection);
     super.onDestroy();
@@ -95,10 +136,12 @@ public class Main extends Activity {
 
   protected void onResume() {
     super.onResume();
+    resumed = true;
     h.post(pulse);
   }
 
   protected void onPause() {
+    resumed = false;
     h.removeCallbacks(pulse);
     super.onPause();
   }
@@ -107,7 +150,7 @@ public class Main extends Activity {
       new Runnable() {
         public void run() {
           update();
-          h.postDelayed(this, 400);
+          h.postDelayed(this, s != null && s.playing ? 125 : 400);
         }
       };
 
@@ -160,7 +203,11 @@ public class Main extends Activity {
         new RippleDrawable(
             ColorStateList.valueOf(l.line), shape(primary ? l.accent : l.panel, l.radius), null));
     ((LinearLayout.LayoutParams) t.getLayoutParams()).setMargins(dp(2), dp(3), dp(2), dp(3));
-    t.setOnClickListener(v -> action.run());
+    t.setOnClickListener(
+        v -> {
+          feedback(v);
+          action.run();
+        });
     return t;
   }
 
@@ -206,7 +253,37 @@ public class Main extends Activity {
 
   final CoverArt covers = new CoverArt();
   boolean browsing;
-  ListView shelf;
+  AbsListView shelf;
+  String grouping = "", group = "";
+  String category = "";
+  boolean grid;
+  ServerMenu server;
+
+  @Override
+  protected void onNewIntent(Intent i) {
+    super.onNewIntent(i);
+    setIntent(i);
+    if (s != null) widgetIntent();
+  }
+
+  void widgetIntent() {
+    String action = getIntent().getAction();
+    if (action == null) return;
+    if (action.equals("library") || action.startsWith("open.")) {
+      setIntent(new Intent());
+      if (openDialog != null) openDialog.dismiss();
+      if (action.equals("library")) library();
+      else
+        for (Book x : s.books)
+          if (action.equals("open." + x.id)) {
+            browsing = false;
+            if (x != s.book) s.select(x);
+            else render();
+            break;
+          }
+    }
+  }
+
   int firstRow, rowOffset;
   TextView miniChapter;
   ThemedDialog contentsSheet;
@@ -217,18 +294,35 @@ public class Main extends Activity {
   protected void onSaveInstanceState(Bundle state) {
     super.onSaveInstanceState(state);
     rememberRow();
+    state.putString("grouping", grouping);
+    state.putString("group", group);
+    state.putBundle("coverDraft", coverDraft);
     state.putBoolean("library", browsing);
     state.putString("query", query);
     state.putInt("savedRow", savedRow);
     state.putInt("savedOffset", savedOffset);
+    state.putString("page", page);
+    state.putBoolean("focus", focused);
     state.putInt("row", firstRow);
     state.putInt("offset", rowOffset);
   }
 
   @Override
   public void onBackPressed() {
+    if (!page.isEmpty()) {
+      page(page.equals(Pages.SETTINGS) || page.equals(Pages.STATS) ? "" : Pages.SETTINGS);
+      return;
+    }
+    if (focused) {
+      focused = false;
+      render();
+      return;
+    }
     if (shelf != null && query != null) closeSearch();
-    else if (browsing && b != null) player();
+    else if (browsing && !group.isEmpty()) {
+      group = "";
+      resetShelf();
+    } else if (browsing && b != null) player();
     else super.onBackPressed();
   }
 
@@ -245,6 +339,8 @@ public class Main extends Activity {
   }
 
   void library() {
+    focused = false;
+    page = "";
     browsing = true;
     render();
   }
@@ -262,7 +358,11 @@ public class Main extends Activity {
     v.setMinimumHeight(dp(48));
     v.setBackground(
         new RippleDrawable(ColorStateList.valueOf(l.line), null, shape(l.fg, l.radius)));
-    v.setOnClickListener(t -> action.run());
+    v.setOnClickListener(
+        t -> {
+          feedback(t);
+          action.run();
+        });
     v.setAccessibilityDelegate(
         new View.AccessibilityDelegate() {
           @Override
@@ -285,8 +385,12 @@ public class Main extends Activity {
     return v;
   }
 
+  boolean lowHeight() {
+    return getResources().getConfiguration().screenHeightDp <= 340;
+  }
+
   void playButton(LinearLayout parent, boolean mini) {
-    int side = mini ? 48 : 68;
+    int side = mini ? 48 : focused ? lowHeight() ? 76 : 100 : lowHeight() ? 54 : 68;
     ImageButton t =
         iconButton(
             parent,
@@ -297,7 +401,14 @@ public class Main extends Activity {
               else s.play();
             });
     t.setImageDrawable(glyph(s.playing ? R.drawable.ic_pause : R.drawable.ic_play, 32, l.bg));
-    int padding = dp(mini ? 11 : 16);
+    if (wasPlaying != s.playing) {
+      t.setScaleX(.84f);
+      t.setScaleY(.84f);
+      t.setAlpha(.55f);
+      t.animate().scaleX(1).scaleY(1).alpha(1).setDuration(165).start();
+    }
+    wasPlaying = s.playing;
+    int padding = dp(mini || lowHeight() ? 11 : focused ? 22 : 16);
     t.setPadding(padding, padding, padding, padding);
     t.setLayoutParams(new LinearLayout.LayoutParams(dp(side), dp(side)));
     t.setBackground(
@@ -310,9 +421,17 @@ public class Main extends Activity {
             controls,
             0,
             forward ? "Forward 20 seconds" : "Back 20 seconds",
-            () -> s.skip(forward ? 20000 : -20000));
+            () -> {
+              s.sample();
+              jump(Index.seek(b.pos, forward ? 20000 : -20000, b.duration));
+            });
     t.setImageDrawable(new SkipIcon(l.fg, forward));
-    t.setLayoutParams(new LinearLayout.LayoutParams(dp(64), dp(64)));
+    int side =
+        dp(
+            focused
+                ? 74
+                : lowHeight() || getResources().getConfiguration().screenWidthDp < 340 ? 54 : 64);
+    t.setLayoutParams(new LinearLayout.LayoutParams(side, side));
   }
 
   void limit(TextView t, int lines) {
@@ -330,19 +449,35 @@ public class Main extends Activity {
     return name;
   }
 
+  String shortTime(long ms) {
+    long seconds = Math.max(0, (ms + 999) / 1000);
+    if (seconds >= 60 && seconds < 600) return seconds / 60 + "m " + seconds % 60 + "s";
+    long minutes = (ms + 59999) / 60000;
+    if (seconds < 60) return seconds + "s";
+    return (minutes >= 60 ? minutes / 60 + "h " : "") + minutes % 60 + "m";
+  }
+
+  String remaining(Book book) {
+    return shortTime((long) ((book.duration - book.pos) / (double) s.speed)) + " left";
+  }
+
   void update() {
     if (s == null || b == null || dragging) return;
     if (bar != null) {
-      bar.setProgress(b.pos);
-      clock.setText(time(b.pos) + " / " + time(b.duration));
-      status.setText(time((long) ((b.duration - b.pos) / s.speed)) + " left");
+      seekStart = chapterMode ? b.chapterStart(b.pos) : 0;
+      seekEnd = chapterMode ? b.chapterEnd(b.pos) : b.duration;
+      bar.setMax(seekEnd - seekStart);
+      int target = b.pos - seekStart;
+      bar.setProgress(
+          target, s.playing && target > bar.getProgress() && target - bar.getProgress() < 2000);
+      if (miniChapter == null) showPosition(b.pos);
     }
     if (miniChapter != null) {
       String detail =
           b.chapters.size() == 1
               ? Index.fill(b.author, s.playing ? "Playing" : "Paused")
               : chapterName(b.pos);
-      miniChapter.setText(percent(b) + "%  ·  " + detail);
+      miniChapter.setText(remaining(b) + "  ·  " + detail);
       if (shelf != null)
         for (int i = 0; i < shelf.getChildCount(); i++) {
           ShelfRow item = (ShelfRow) shelf.getChildAt(i);
@@ -351,7 +486,19 @@ public class Main extends Activity {
     }
     if (chapter != null) {
       chapter.setText(chapterName(b.pos));
-      byline.setText(Index.fill(b.author, "Unknown author") + "  ·  " + percent(b) + "%");
+      bookTime.setText(percent(b) + "%  ·  " + remaining(b));
+      if (previousChapter != null) {
+        previousChapter.setEnabled(b.chapterStart(b.pos) > 0 || b.pos > 0);
+        nextChapter.setEnabled(b.chapterEnd(b.pos) < b.duration);
+        previousChapter.setAlpha(previousChapter.isEnabled() ? 1 : .35f);
+        nextChapter.setAlpha(nextChapter.isEnabled() ? 1 : .35f);
+      }
+      if (ring != null) {
+        long left = s.sleepAt >= 0 ? s.sleepAt - b.pos : s.deadline - SystemClock.elapsedRealtime();
+        ring.fraction =
+            s.timerLength > 0 ? Math.max(0, Math.min(1, left / (float) s.timerLength)) : 0;
+        sleep.invalidate();
+      }
       sleep.setText(
           s.sleepAt >= 0
               ? "Ch. end"
@@ -360,25 +507,35 @@ public class Main extends Activity {
     if (openDialog == contentsSheet && contentsSheet != null && tab == 0) highlightChapter();
   }
 
-  TextView byline;
+  TextView bookTime;
 
   void render() {
     if (isDestroyed() || s == null) return;
     rememberRow();
     Look previous = l;
     l = Look.current(this);
+    if (b != s.book) {
+      category = "";
+      if (contentsSheet != null) contentsSheet.dismiss();
+    }
     b = s.book;
+    if (previous != l) HomeWidget.update(this, s.books, b, s.playing);
     if (previous != l && openDialog != null) openDialog.restyle();
     shelf = null;
+    pullHint = null;
+    pullStart = -1;
     miniChapter = null;
     bar = null;
     chapter = null;
+    ring = null;
+    previousChapter = nextChapter = null;
     dragging = false;
     if (b == null) query = null;
     if (search != null && (!browsing || query == null)) hideKeyboard();
     search = null;
     searchMini = null;
     matchCount = null;
+    dismissNotice();
     root.removeAllViews();
     root.setBackgroundColor(l.bg);
     getWindow().setStatusBarColor(l.bg);
@@ -386,6 +543,22 @@ public class Main extends Activity {
     getWindow()
         .getDecorView()
         .setSystemUiVisibility(1792 + (Color.valueOf(l.bg).luminance() > .45 ? 8208 : 0));
+    if (b == null || browsing || !s.enabled("focusCover")) focused = false;
+    WindowManager.LayoutParams attrs = getWindow().getAttributes();
+    float brightness = focused ? .12f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+    if (attrs.screenBrightness != brightness) {
+      attrs.screenBrightness = brightness;
+      getWindow().setAttributes(attrs);
+    }
+    if (!page.isEmpty()) {
+      new Pages(this);
+      return;
+    }
+    if (focused) {
+      focusPlayer();
+      update();
+      return;
+    }
     boolean showLibrary = browsing || b == null;
     LinearLayout top = row(root);
     top.setPadding(dp(14), dp(3), dp(8), dp(3));
@@ -399,18 +572,23 @@ public class Main extends Activity {
     if (showLibrary && query != null) {
       searchBar(top);
     } else {
-      TextView logo = label(top, "LSTN", 18, l.accent);
-      logo.setLetterSpacing(.16f);
-      logo.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
       if (showLibrary) {
-        logo.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        if (getResources().getConfiguration().screenHeightDp < 430)
-          logo.setText("LSTN   /   Library");
-        if (b != null) {
-          iconButton(top, R.drawable.ic_search, "Search library", this::startSearch);
-          sortButton(top);
-        }
+        TextView title = label(top, "Library", 25, l.fg);
+        title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        title.setTypeface(l.font, Typeface.BOLD);
+        limit(title, 1);
+        title.setAutoSizeTextTypeUniformWithConfiguration(
+            14, 25, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        if (b != null) iconButton(top, R.drawable.ic_search, "Search library", this::startSearch);
+        iconButton(top, R.drawable.ic_plus, "Add book", this::pick);
+        FolderMenu folder = new FolderMenu(this);
+        if (folder.hasFolder())
+          iconButton(top, R.drawable.ic_rescan, "Rescan folder", folder::rescan);
+        else iconButton(top, R.drawable.ic_folder, "Choose audiobook folder", folder::show);
       } else {
+        TextView logo = label(top, "LSTN", 18, l.accent);
+        logo.setLetterSpacing(.16f);
+        logo.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         LinearLayout space = row(top);
         space.setGravity(Gravity.END);
         space.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
@@ -429,15 +607,61 @@ public class Main extends Activity {
       dialog.option("Book details", false, null, () -> bookOptions(b));
       dialog.option("Audio settings", false, null, this::playbackSpeed);
     }
-    dialog.option("Themes  ·  " + l.name, false, l, this::themes);
-    FolderMenu folder = new FolderMenu(this);
-    dialog.option(
-        folder.hasFolder() ? "Manage folder" : "Choose audiobook folder",
-        false,
-        null,
-        folder::show);
+    dialog.option("Listening statistics", false, null, () -> page(Pages.STATS));
+    dialog.option("Settings", false, null, () -> page(Pages.SETTINGS));
     dialog.action("Close", null);
     dialog.show();
+  }
+
+  void focusPlayer() {
+    ScrollView scroll = new ScrollView(this);
+    scroll.setFillViewport(true);
+    root.addView(scroll, -1, -1);
+    LinearLayout c = column();
+    scroll.addView(c);
+    c.setGravity(Gravity.CENTER_VERTICAL);
+    c.setPadding(dp(18), 0, dp(18), 0);
+    LinearLayout row = row(c);
+    TextView close = label(row, "Exit focus", 14, l.accent);
+    close.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+    touch(
+        close,
+        null,
+        () -> {
+          focused = false;
+          render();
+        });
+    sleep = tool(row, R.drawable.ic_moon, "Sleep", this::sleepMenu);
+    sleep.setLayoutParams(new LinearLayout.LayoutParams(dp(88), -2));
+    timerRing();
+    gap(c, lowHeight() ? 0 : 24);
+    TextView name = label(c, b.name(), lowHeight() ? 19 : 27, l.fg);
+    limit(name, 2);
+    name.setTypeface(l.font, Typeface.BOLD);
+    bookTime = label(c, "", 15, l.muted);
+    chapter = label(c, "", 16, l.fg);
+    limit(chapter, 2);
+    touch(chapter, null, () -> contents(0));
+    timeline(c, false);
+    gap(c, lowHeight() ? 0 : 26);
+    LinearLayout controls = row(c);
+    controls.setGravity(Gravity.CENTER);
+    skipButton(controls, false);
+    playButton(controls, false);
+    skipButton(controls, true);
+  }
+
+  void timerRing() {
+    ring = new Controls.Ring(this);
+    sleep.setCompoundDrawablesRelative(null, ring, null, null);
+  }
+
+  void goChapter(boolean forward) {
+    s.sample();
+    int at = b.chapterStart(b.pos);
+    Integer to = forward ? b.chapters.higherKey(at) : b.chapters.lowerKey(at);
+    if (to != null && to < b.duration) jump(to);
+    else if (!forward) jump(0);
   }
 
   void renderPlayer() {
@@ -451,7 +675,7 @@ public class Main extends Activity {
     page.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
     scroll.addView(page);
     int pad = dp(Math.max(16, (config.screenWidthDp - (landscape ? 940 : 560)) / 2));
-    page.setPadding(pad, 0, pad, dp(shortScreen ? 4 : 14));
+    page.setPadding(pad, 0, pad, dp(lowHeight() ? 0 : shortScreen ? 4 : 14));
     LinearLayout identity = page;
     body = page;
     if (landscape) {
@@ -463,7 +687,20 @@ public class Main extends Activity {
       page.addView(body, new LinearLayout.LayoutParams(0, -1, 6));
     }
     View cover = covers.view(this, b, l, false);
-    touch(cover, "Book details for " + b.name(), () -> bookOptions(b));
+    if (s.enabled("focusCover")) {
+      touch(
+          cover,
+          "Enter distraction-free mode. Hold for book details",
+          () -> {
+            focused = true;
+            render();
+          });
+      cover.setOnLongClickListener(
+          v -> {
+            bookOptions(b);
+            return true;
+          });
+    } else touch(cover, "Book details for " + b.name(), () -> bookOptions(b));
     int minimum = dp(shortScreen ? 88 : 142);
     cover.setMinimumHeight(minimum);
     identity.addView(cover, new LinearLayout.LayoutParams(-1, minimum, 1));
@@ -471,25 +708,53 @@ public class Main extends Activity {
     TextView title = label(identity, b.name(), shortScreen ? 21 : 25, l.fg);
     title.setTypeface(l.font, Typeface.BOLD);
     limit(title, 2);
-    byline = label(identity, "", shortScreen ? 13 : 15, l.muted);
+    TextView byline =
+        label(identity, Index.fill(b.author, "Unknown author"), shortScreen ? 13 : 15, l.muted);
+    byline.setPadding(0, 0, 0, 0);
     limit(byline, shortScreen ? 1 : 2);
+    bookTime = label(identity, "", 13, l.muted);
+    bookTime.setPadding(0, shortScreen ? 0 : dp(3), 0, 0);
     gap(body, shortScreen ? 0 : 12);
-    chapter = label(body, "", 15, l.fg);
+    LinearLayout navigation = row(body);
+    chapter = label(navigation, "", 15, l.fg);
     chapter.setTypeface(l.font, Typeface.BOLD);
     limit(chapter, 2);
     chapter.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
     chapter.setCompoundDrawablesRelative(null, null, glyph(R.drawable.ic_down, 20, l.muted), null);
     touch(chapter, null, () -> contents(0));
+    if (b.chapters.size() > 1) {
+      TextView scope =
+          label(
+              navigation, s.prefs.getBoolean("bookSeek", false) ? "Book" : "Chapter", 12, l.accent);
+      scope.setLayoutParams(new LinearLayout.LayoutParams(-2, dp(48)));
+      scope.setPadding(dp(10), 0, dp(10), 0);
+      scope.setCompoundDrawablePadding(dp(4));
+      scope.setCompoundDrawablesRelative(glyph(R.drawable.ic_swap, 16, l.accent), null, null, null);
+      touch(
+          scope,
+          "Seek within " + scope.getText() + ". Switch between chapter and book",
+          () -> {
+            s.prefs.edit().putBoolean("bookSeek", chapterMode).apply();
+            render();
+          });
+    }
     timeline(body, false);
     gap(body, shortScreen ? 2 : 12);
     LinearLayout controls = row(body);
     controls.setGravity(Gravity.CENTER);
+    if (b.chapters.size() > 1)
+      previousChapter =
+          iconButton(controls, R.drawable.ic_prev, "Previous chapter", () -> goChapter(false));
     skipButton(controls, false);
-    controls.addView(new View(this), dp(18), 1);
+    int spacing =
+        dp(b.chapters.size() > 1 ? lowHeight() || config.screenWidthDp < 360 ? 0 : 6 : 18);
+    controls.addView(new View(this), spacing, 1);
     playButton(controls, false);
-    controls.addView(new View(this), dp(18), 1);
+    controls.addView(new View(this), spacing, 1);
     skipButton(controls, true);
-    gap(body, shortScreen ? 5 : 19);
+    if (b.chapters.size() > 1)
+      nextChapter = iconButton(controls, R.drawable.ic_next, "Next chapter", () -> goChapter(true));
+    gap(body, lowHeight() ? 0 : shortScreen ? 5 : 19);
     divider(body);
     gap(body, shortScreen ? 2 : 7);
     LinearLayout tools = row(body);
@@ -505,6 +770,7 @@ public class Main extends Activity {
         "Audio settings, " + s.speed + " times speed, " + s.boost + " dB boost",
         this::playbackSpeed);
     sleep = tool(tools, R.drawable.ic_moon, "Sleep", this::sleepMenu);
+    timerRing();
     tool(tools, R.drawable.ic_bookmark, "Bookmark", this::bookmark);
     tool(tools, R.drawable.ic_contents, "Contents", () -> contents(0));
   }
@@ -526,7 +792,21 @@ public class Main extends Activity {
     return t;
   }
 
+  void showPosition(int position) {
+    if (miniChapter != null) {
+      miniChapter.setText(time(position) + "  ·  " + chapterName(position));
+      return;
+    }
+    int elapsed = position - seekStart;
+    int left = seekEnd - position;
+    clock.setText(time(elapsed) + " / " + time(seekEnd - seekStart));
+    status.setText(
+        time((long) (left / (double) s.speed))
+            + (chapterMode ? " left in chapter" : " left in book"));
+  }
+
   void timeline(LinearLayout parent, boolean mini) {
+    chapterMode = !mini && b.chapters.size() > 1 && !s.prefs.getBoolean("bookSeek", false);
 
     bar =
         new SeekBar(this) {
@@ -534,10 +814,20 @@ public class Main extends Activity {
 
           protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            if (b == null) return;
+            if (b == null || mini) return;
             marker.setColor(l.secondary);
             marker.setStrokeWidth(dp(1));
             float width = getWidth() - getPaddingLeft() - getPaddingRight(), y = getHeight() / 2f;
+            if (seekEnd > seekStart) {
+              marker.setStyle(Paint.Style.FILL);
+              marker.setColor(l.accent);
+              for (int at : b.marks.subMap(seekStart, true, seekEnd, true).keySet()) {
+                float x = getPaddingLeft() + width * (at - seekStart) / (seekEnd - seekStart);
+                canvas.drawCircle(x, y - dp(9), dp(3), marker);
+              }
+            }
+            if (chapterMode) return;
+            marker.setColor(l.secondary);
             float last = -100;
             for (int at : b.chapters.keySet()) {
               float x = getPaddingLeft() + width * at / b.duration;
@@ -551,21 +841,27 @@ public class Main extends Activity {
           }
         };
     bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-    bar.setContentDescription("Book position");
+    bar.setContentDescription(chapterMode ? "Chapter position" : "Book position");
     bar.setMax(b.duration);
     bar.setProgressTintList(ColorStateList.valueOf(l.accent));
     bar.setThumbTintList(ColorStateList.valueOf(l.accent));
     bar.setProgressBackgroundTintList(ColorStateList.valueOf(l.line));
-    parent.addView(bar, -1, dp(mini ? 32 : 38));
-    LinearLayout times = row(parent);
-    clock = label(times, "", 12, l.muted);
-    clock.setGravity(Gravity.START);
-    status = label(times, "", 12, l.muted);
-    status.setGravity(Gravity.END);
-    for (TextView t : new TextView[] {clock, status}) {
-      t.setMaxLines(1);
-      t.setAutoSizeTextTypeUniformWithConfiguration(
-          9, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+    parent.addView(bar, -1, dp(mini ? 24 : lowHeight() ? 28 : 38));
+    if (mini) {
+      bar.setThumb(null);
+      bar.setThumbOffset(0);
+      bar.setPadding(dp(12), 0, dp(12), 0);
+    } else {
+      LinearLayout times = row(parent);
+      clock = label(times, "", 12, l.muted);
+      clock.setGravity(Gravity.START);
+      status = label(times, "", 12, l.muted);
+      status.setGravity(Gravity.END);
+      for (TextView t : new TextView[] {clock, status}) {
+        t.setMaxLines(1);
+        t.setAutoSizeTextTypeUniformWithConfiguration(
+            9, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+      }
     }
     bar.setOnSeekBarChangeListener(
         new SeekBar.OnSeekBarChangeListener() {
@@ -575,19 +871,19 @@ public class Main extends Activity {
 
           public void onProgressChanged(SeekBar v, int t, boolean user) {
             if (user) {
-              clock.setText(time(t));
-              TextView subtitle = mini ? miniChapter : chapter;
-              subtitle.setText(b.chapters.floorEntry(t).getValue());
-              if (!dragging) s.jump(t);
+              t += seekStart;
+              showPosition(t);
+              if (!mini) chapter.setText(chapterName(t));
+              if (!dragging) jump(t);
             }
           }
 
           public void onStopTrackingTouch(SeekBar v) {
             dragging = false;
-            int target = v.getProgress();
+            int target = seekStart + v.getProgress();
             v.post(
                 () -> {
-                  if (bar == v) s.jump(target);
+                  if (bar == v) jump(target);
                 });
           }
         });
@@ -638,7 +934,7 @@ public class Main extends Activity {
   void searchBar(LinearLayout top) {
     EditText input = search = new EditText(this);
     input.setSingleLine();
-    input.setHint(filter == null ? "Title or author" : "Search · " + filter.label);
+    input.setHint(filter == null ? "Search library" : "Search · " + filter.label);
     input.setTextColor(l.fg);
     input.setHintTextColor(l.muted);
     input.setTypeface(l.font);
@@ -699,66 +995,228 @@ public class Main extends Activity {
         top,
         R.drawable.ic_sort,
         "Sort and filter. " + filterName() + ", " + order().label,
-        () -> {
-          hideKeyboard();
-          ThemedDialog menu = new ThemedDialog(this, "Sort & filter");
-          menu.option("Filter  ·  " + filterName(), false, null, this::filterMenu);
-          menu.message("Sort by");
-          for (LibraryOrder choice : LibraryOrder.values()) {
-            menu.option(
-                choice.label,
-                choice == order(),
-                null,
-                () -> {
-                  if (choice == order()) return;
-                  s.prefs.edit().putString("libraryOrder", choice.name()).apply();
-                  resetShelf();
-                });
-          }
-          menu.action("Cancel", null);
-          menu.show();
-        });
+        this::sortMenu);
   }
 
+  void sortMenu() {
+    hideKeyboard();
+    ThemedDialog menu = new ThemedDialog(this, "Sort & filter");
+    menu.option("Filter  ·  " + filterName(), false, null, this::filterMenu);
+    menu.option(
+        grid ? "Switch to list" : "Switch to grid",
+        false,
+        null,
+        () -> {
+          s.prefs.edit().putBoolean("grid", !grid).apply();
+          resetShelf();
+        });
+    menu.option(
+        "Group by  ·  " + (group.isEmpty() ? "None" : grouping),
+        false,
+        null,
+        () -> {
+          String[] labels = {"None", "Series", "Author", "Narrator"};
+          choose(
+              "Group by",
+              labels,
+              i -> {
+                if (i == 0) {
+                  group = "";
+                  resetShelf();
+                } else groups(labels[i]);
+              });
+        });
+    menu.message("Sort by");
+    for (LibraryOrder choice : LibraryOrder.values()) {
+      menu.option(
+          choice.label,
+          choice == order(),
+          null,
+          () -> {
+            if (choice == order()) return;
+            s.prefs.edit().putString("libraryOrder", choice.name()).apply();
+            resetShelf();
+          });
+    }
+    menu.action("Cancel", null);
+    menu.show();
+  }
+
+  void groups(String key) {
+    Map<String, Integer> counts = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    for (Book x : s.books) counts.merge(x.group(key), 1, Integer::sum);
+    ThemedDialog d = new ThemedDialog(this, "Browse by " + key.toLowerCase(Locale.ROOT));
+    d.option(
+        "All books",
+        group.isEmpty(),
+        null,
+        () -> {
+          group = "";
+          resetShelf();
+        });
+    for (String value : counts.keySet())
+      d.option(
+          value + "  ·  " + counts.get(value),
+          key.equals(grouping) && group.equals(value),
+          null,
+          () -> {
+            grouping = key;
+            group = value;
+            resetShelf();
+          });
+    d.action("Close", null);
+    d.show();
+  }
+
+  void resumeStrip() {
+    List<Book> recent = Metrics.unfinished(s.books);
+    if (recent.isEmpty()) return;
+    TextView heading = label(root, "Continue Listening", 14, l.accent);
+    heading.setPadding(dp(15), dp(6), 0, dp(3));
+    heading.setGravity(Gravity.START);
+    heading.setTypeface(l.font, Typeface.BOLD);
+    HorizontalScrollView strip = new HorizontalScrollView(this);
+    strip.setHorizontalScrollBarEnabled(false);
+    LinearLayout items = new LinearLayout(this);
+    items.setPadding(dp(12), 0, dp(6), dp(8));
+    strip.addView(items);
+    root.addView(strip, -1, -2);
+    for (Book x : recent) {
+      LinearLayout tile = new LinearLayout(this);
+      tile.setGravity(Gravity.CENTER_VERTICAL);
+      LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(194), dp(66));
+      params.setMarginEnd(dp(8));
+      items.addView(tile, params);
+      tile.setPadding(dp(6), dp(4), dp(6), dp(4));
+      tile.addView(covers.view(this, x, l, true), dp(40), dp(54));
+      LinearLayout info = column();
+      tile.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+      TextView name = label(info, x.name(), 14, l.fg);
+      limit(name, 1);
+      name.setGravity(Gravity.START);
+      TextView detail = label(info, remaining(x), 12, l.muted);
+      limit(detail, 1);
+      detail.setGravity(Gravity.START);
+      touch(
+          tile,
+          "Resume " + x.name(),
+          () -> {
+            browsing = false;
+            tab = 0;
+            if (x != s.book) s.select(x);
+            if (!s.playing) s.play();
+            else render();
+          });
+      tile.setBackground(
+          new RippleDrawable(ColorStateList.valueOf(l.line), shape(l.panel, l.radius), null));
+    }
+    divider(root);
+  }
+
+  float pullStart = -1, pullX;
+  TextView pullHint;
+
+  @Override
+  public boolean dispatchTouchEvent(MotionEvent e) {
+    if (shelf != null && pullHint != null) {
+      int action = e.getActionMasked();
+      if (action == MotionEvent.ACTION_DOWN) {
+        pullStart = -1;
+        Rect r = new Rect();
+        if (!shelf.canScrollVertically(-1)
+            && shelf.getGlobalVisibleRect(r)
+            && r.contains((int) e.getRawX(), (int) e.getRawY())) {
+          pullStart = e.getRawY();
+          pullX = e.getRawX();
+        }
+      } else if (pullStart >= 0) {
+        float delta = e.getRawY() - pullStart;
+        boolean cancel =
+            action == MotionEvent.ACTION_CANCEL
+                || e.getPointerCount() > 1
+                || Math.abs(e.getRawX() - pullX) > dp(60)
+                || delta < -dp(8);
+        if (cancel || action == MotionEvent.ACTION_UP) {
+          pullStart = -1;
+          pullHint.setVisibility(View.GONE);
+          if (!cancel && delta > dp(86) && !shelf.canScrollVertically(-1)) {
+            MotionEvent stop = MotionEvent.obtain(e);
+            stop.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(stop);
+            stop.recycle();
+            feedback(shelf);
+            new FolderMenu(this).rescan();
+            return true;
+          }
+        } else if (action == MotionEvent.ACTION_MOVE) {
+          pullHint.setText(delta > dp(86) ? "Release to rescan" : "Pull to rescan");
+          pullHint.setVisibility(delta > dp(28) ? View.VISIBLE : View.GONE);
+        }
+      }
+    }
+    return super.dispatchTouchEvent(e);
+  }
+
+  int columns;
+
   void renderShelf() {
+    grid = s.enabled("grid");
+    if (b == null) group = "";
+    if (!group.isEmpty()) {
+      LinearLayout r = row(root);
+      TextView g = label(r, grouping + "  ·  " + group, 14, l.accent);
+      limit(g, 1);
+      touch(g, null, () -> groups(grouping));
+      iconButton(
+          r,
+          R.drawable.ic_close,
+          "Clear group",
+          () -> {
+            group = "";
+            resetShelf();
+          });
+    }
     List<Book> results = order().sorted(s.books);
+    if (!group.isEmpty()) results.removeIf(x -> !group.equalsIgnoreCase(x.group(grouping)));
     List<Book> visible = new ArrayList<>();
     LibraryOrder.filter(results, query, filter, visible);
     if (query == null) {
-      LinearLayout heading = row(root);
-      heading.setPadding(dp(16), 0, dp(16), 0);
-      TextView title = label(heading, "Library", 27, l.fg);
-      title.setGravity(Gravity.START);
-      title.setTypeface(l.font, Typeface.BOLD);
-      TextView count =
-          label(
-              heading,
-              filterName() + " · " + visible.size(),
-              13,
-              filter == null ? l.muted : l.accent);
+      FolderMenu folder = new FolderMenu(this);
       if (b != null) {
+        LinearLayout heading = row(root);
+        heading.setPadding(dp(12), 0, dp(12), 0);
+        TextView count =
+            label(
+                heading,
+                filterName() + " · " + visible.size(),
+                13,
+                filter == null ? l.muted : l.accent);
+        count.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         count.setCompoundDrawablesRelative(
             null, null, glyph(R.drawable.ic_down, 16, l.muted), null);
-        count.setCompoundDrawablePadding(dp(4));
         touch(
             count,
             "Filter library. " + filterName() + ", " + visible.size() + " books",
             this::filterMenu);
-      } else count.setVisibility(View.GONE);
-      count.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-      count.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
-      if (getResources().getConfiguration().screenHeightDp < 430) heading.setVisibility(View.GONE);
-      FolderMenu folder = new FolderMenu(this);
-      LinearLayout tools = row(root);
-      tools.setPadding(dp(14), dp(6), dp(10), dp(8));
-      shelfControl(tools, "Add book", R.drawable.ic_plus, this::pick);
-      shelfControl(
-          tools,
-          folder.hasFolder() ? "Rescan" : "Folder",
-          folder.hasFolder() ? R.drawable.ic_rescan : R.drawable.ic_folder,
-          folder.hasFolder() ? folder::rescan : folder::show);
-      if (folder.hasFolder())
-        iconButton(tools, R.drawable.ic_folder, "Manage folder", folder::show);
+        TextView sort = label(heading, order().label, 13, l.muted);
+        sort.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        sort.setCompoundDrawablesRelative(glyph(R.drawable.ic_sort, 16, l.muted), null, null, null);
+        touch(sort, "Sort by " + order().label, this::sortMenu);
+        for (TextView t : new TextView[] {sort, count}) {
+          t.setCompoundDrawablePadding(dp(3));
+          limit(t, 1);
+          t.setAutoSizeTextTypeUniformWithConfiguration(
+              10, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
+        // Keep icons beside their text, even on tablets.
+        count.setLayoutParams(new LinearLayout.LayoutParams(-2, dp(48)));
+        count.setMaxWidth(dp(getResources().getConfiguration().screenWidthDp / 2 - 14));
+        View spacer = new View(this);
+        heading.addView(spacer, 1, new LinearLayout.LayoutParams(0, 1, 1));
+        sort.setLayoutParams(new LinearLayout.LayoutParams(-2, dp(48)));
+        sort.setMaxWidth(count.getMaxWidth());
+        divider(root);
+      }
       if (b == null) {
         ScrollView scroll = new ScrollView(this);
         root.addView(scroll, -1, -1);
@@ -776,36 +1234,109 @@ public class Main extends Activity {
                 : "Add a book from your files or choose an audiobook folder.",
             15,
             l.muted);
+        LinearLayout tools = row(empty);
+        shelfControl(tools, "Add book", R.drawable.ic_plus, this::pick);
+        shelfControl(
+            tools,
+            folder.hasFolder() ? "Rescan" : "Folder",
+            folder.hasFolder() ? R.drawable.ic_rescan : R.drawable.ic_folder,
+            folder.hasFolder() ? folder::rescan : folder::show);
         gap(empty, 14);
         label(empty, "Private copies  ·  No account", 12, l.muted);
         return;
       }
     }
-    shelf = new ListView(this);
-    shelf.setDivider(new ColorDrawable(l.line));
-    shelf.setDividerHeight(dp(1));
-    shelf.setPadding(dp(16), 0, dp(10), 0);
-    BaseAdapter adapter =
-        new BaseAdapter() {
-          public int getCount() {
-            return visible.size();
-          }
+    if (query == null
+        && filter == null
+        && group.isEmpty()
+        && s.enabled("continue")
+        && getResources().getConfiguration().screenHeightDp >= 500) resumeStrip();
+    if (query == null && new FolderMenu(this).hasFolder()) {
+      pullHint = label(root, "Pull to rescan", 13, l.accent);
+      pullHint.setVisibility(View.GONE);
+    }
+    if (grid) {
+      GridView cells = new GridView(this);
+      columns = s.prefs.getInt("columns", 2);
+      cells.setNumColumns(columns);
+      cells.setHorizontalSpacing(dp(10));
+      cells.setVerticalSpacing(dp(8));
+      cells.setPadding(dp(12), 0, dp(12), 0);
+      shelf = cells;
+    } else {
+      ListView rows = new ListView(this);
+      rows.setDivider(new ColorDrawable(l.line));
+      rows.setDividerHeight(dp(1));
+      rows.setPadding(dp(16), 0, dp(10), 0);
+      shelf = rows;
+    }
+    class ShelfAdapter extends BaseAdapter implements SectionIndexer {
+      final ArrayList<String> labels = new ArrayList<>();
+      final ArrayList<Integer> starts = new ArrayList<>();
 
-          public Book getItem(int i) {
-            return visible.get(i);
+      void index() {
+        labels.clear();
+        starts.clear();
+        if (query != null) return;
+        for (int i = 0; i < visible.size(); i++) {
+          Book x = visible.get(i);
+          String key = (order() == LibraryOrder.AUTHOR ? x.author : x.name()).trim();
+          String letter =
+              key.isEmpty() || !Character.isLetter(key.codePointAt(0))
+                  ? "#"
+                  : key.substring(0, key.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT);
+          if (labels.isEmpty() || !labels.get(labels.size() - 1).equals(letter)) {
+            labels.add(letter);
+            starts.add(i);
           }
+        }
+      }
 
-          public long getItemId(int i) {
-            return i;
-          }
+      public Object[] getSections() {
+        return labels.toArray();
+      }
 
-          public View getView(int i, View view, ViewGroup parent) {
-            ShelfRow entry = view == null ? new ShelfRow() : (ShelfRow) view;
-            entry.bind(getItem(i));
-            return entry;
-          }
-        };
+      public int getPositionForSection(int section) {
+        return starts.isEmpty() ? 0 : starts.get(Math.max(0, Math.min(section, starts.size() - 1)));
+      }
+
+      public int getSectionForPosition(int position) {
+        int n = Collections.binarySearch(starts, position);
+        return n >= 0 ? n : Math.max(0, -n - 2);
+      }
+
+      public int getCount() {
+        return visible.size();
+      }
+
+      public Book getItem(int i) {
+        return visible.get(i);
+      }
+
+      public long getItemId(int i) {
+        return i;
+      }
+
+      public View getView(int i, View view, ViewGroup parent) {
+        ShelfRow entry = view == null ? new ShelfRow() : (ShelfRow) view;
+        entry.bind(getItem(i));
+        return entry;
+      }
+    }
+    ;
+    ShelfAdapter adapter = new ShelfAdapter();
+    boolean fast =
+        query == null
+            && visible.size() >= 20
+            && (order() == LibraryOrder.TITLE
+                || order() == LibraryOrder.REVERSE
+                || order() == LibraryOrder.AUTHOR);
+    if (fast) adapter.index();
     shelf.setAdapter(adapter);
+    if (fast) {
+      shelf.setPadding(shelf.getPaddingLeft(), 0, dp(22), 0);
+      shelf.setFastScrollEnabled(true);
+    }
     root.addView(shelf, new LinearLayout.LayoutParams(-1, 0, 1));
     TextView empty =
         label(
@@ -845,9 +1376,11 @@ public class Main extends Activity {
       shelf.setSelectionFromTop(Math.min(firstRow, visible.size() - 1), rowOffset);
     LinearLayout mini = column();
     mini.setBackgroundColor(l.panel);
-    mini.setPadding(dp(15), dp(9), dp(15), dp(6));
+    mini.setPadding(0, 0, 0, dp(5));
     root.addView(mini, -1, -2);
+    timeline(mini, true);
     LinearLayout line = row(mini);
+    line.setPadding(dp(14), 0, dp(10), 0);
     LinearLayout summary = column();
     line.addView(summary, new LinearLayout.LayoutParams(0, -2, 1));
     TextView name = label(summary, b.name(), 16, l.fg);
@@ -861,7 +1394,7 @@ public class Main extends Activity {
     touch(summary, "Open player for " + b.name(), this::player);
     iconButton(line, R.drawable.ic_bookmark, "Add bookmark", this::bookmark);
     playButton(line, true);
-    if (getResources().getConfiguration().screenHeightDp >= 540) timeline(mini, true);
+
     if (search != null) {
       searchMini = mini;
       updateSearchSpace();
@@ -887,19 +1420,33 @@ public class Main extends Activity {
     final TextView title, author, progress;
     final ProgressBar meter;
     final ImageButton menu;
+    TextView check;
 
     ShelfRow() {
       super(Main.this);
       setGravity(Gravity.CENTER_VERTICAL);
-      setPadding(0, dp(12), 0, dp(12));
+      setPadding(0, dp(9), 0, dp(9));
       LinearLayout entry = new LinearLayout(Main.this);
       entry.setGravity(Gravity.CENTER_VERTICAL);
-      addView(entry, new LinearLayout.LayoutParams(0, -2, 1));
+      if (grid) {
+        setOrientation(VERTICAL);
+        entry.setOrientation(VERTICAL);
+        addView(entry, -1, -2);
+      } else addView(entry, new LinearLayout.LayoutParams(0, -2, 1));
       picture = new FrameLayout(Main.this);
-      entry.addView(picture, dp(52), dp(70));
+      int width =
+          Math.min(
+              218,
+              (getResources().getConfiguration().screenWidthDp - 36 - (columns - 1) * 10)
+                  / Math.max(1, columns));
+      entry.setGravity(Gravity.CENTER);
+      entry.addView(picture, grid ? dp(width) : dp(46), grid ? dp(width * 4 / 3) : dp(64));
       LinearLayout info = column();
       info.setPadding(dp(11), 0, dp(2), 0);
-      entry.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+      if (grid) {
+        info.setPadding(0, dp(4), 0, 0);
+        entry.addView(info, -1, -2);
+      } else entry.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
       title = label(info, "", 16, l.fg);
       title.setTypeface(l.font, Typeface.BOLD);
       title.setGravity(Gravity.START);
@@ -908,16 +1455,37 @@ public class Main extends Activity {
       author.setGravity(Gravity.START);
       author.setPadding(dp(3), 0, 0, dp(2));
       limit(author, 1);
-      LinearLayout track = row(info);
-      track.setPadding(dp(3), 0, 0, 0);
+      progress = label(info, "", 12, l.muted);
+      progress.setPadding(dp(3), 0, 0, dp(2));
+      progress.setGravity(Gravity.START);
+      limit(progress, 1);
       meter = new ProgressBar(Main.this, null, android.R.attr.progressBarStyleHorizontal);
       meter.setProgressTintList(ColorStateList.valueOf(l.accent));
       meter.setProgressBackgroundTintList(ColorStateList.valueOf(l.line));
-      track.addView(meter, new LinearLayout.LayoutParams(0, dp(8), 1));
-      progress = label(track, "", 12, l.muted);
-      progress.setPadding(dp(8), 0, 0, 0);
-      progress.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
-      menu = iconButton(this, R.drawable.ic_more, "Book options", () -> bookOptions(book));
+      if (grid) {
+        check = new TextView(Main.this);
+        check.setText("✓");
+        check.setGravity(Gravity.CENTER);
+        check.setTextColor(l.bg);
+        check.setTextSize(16);
+        check.setBackground(shape(l.accent, 14));
+        FrameLayout.LayoutParams badge =
+            new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.TOP | Gravity.END);
+        badge.setMargins(dp(4), dp(4), dp(4), dp(4));
+        picture.addView(check, badge);
+        picture.addView(meter, new FrameLayout.LayoutParams(-1, dp(6), Gravity.BOTTOM));
+      } else info.addView(meter, -1, dp(5));
+      if (grid) {
+        title.setLines(1);
+        title.setTextSize(columns == 3 ? 12 : 14);
+        author.setTextSize(columns == 3 ? 11 : 12);
+        info.removeView(progress);
+        LinearLayout footer = row(this);
+        footer.addView(progress, new LinearLayout.LayoutParams(0, -2, 1));
+        progress.setTextSize(11);
+        progress.setMaxLines(2);
+        menu = iconButton(footer, R.drawable.ic_more, "Book options", () -> bookOptions(book));
+      } else menu = iconButton(this, R.drawable.ic_more, "Book options", () -> bookOptions(book));
       touch(
           entry,
           null,
@@ -929,23 +1497,47 @@ public class Main extends Activity {
           });
     }
 
+    View bookArt;
+
     void bind(Book x) {
       book = x;
-      picture.removeAllViews();
-      picture.addView(covers.view(Main.this, x, l, true), -1, -1);
+      if (bookArt != null) picture.removeView(bookArt);
+      bookArt = covers.view(Main.this, x, l, true);
+      if (grid && bookArt instanceof ImageView && !s.enabled("fitCover"))
+        ((ImageView) bookArt).setScaleType(ImageView.ScaleType.CENTER_CROP);
+      picture.addView(bookArt, 0, new FrameLayout.LayoutParams(-1, -1));
       title.setText(x.name());
       title.setTextColor(x == b ? l.accent : l.fg);
-      author.setText(Index.fill(x.author, "Unknown author") + "  ·  " + time(x.duration));
+      author.setText(Index.fill(x.author, "Unknown author"));
       menu.setContentDescription("Options for " + x.name());
       updateProgress();
     }
 
     void updateProgress() {
-      meter.setProgress(percent(book));
+      int pct = percent(book);
+      boolean active = book.status() == Book.Status.ACTIVE;
+      meter.setProgress(pct);
+      meter.setVisibility(active ? View.VISIBLE : grid ? View.INVISIBLE : View.GONE);
+      if (grid) {
+        check.setVisibility(book.status() == Book.Status.FINISHED ? View.VISIBLE : View.GONE);
+        check.setContentDescription("Finished");
+        progress.setText(
+            active
+                ? (columns == 3 ? pct + "%" : pct + "% · " + remaining(book))
+                : columns == 3
+                    ? (book.status() == Book.Status.FINISHED ? "Done" : "New")
+                    : book.status().label);
+        progress.setContentDescription(active ? progress.getText() : book.status().label);
+        return;
+      }
       progress.setText(
-          book.marked != null || book.status() == Book.Status.FINISHED
-              ? book.status().label
-              : percent(book) + "%");
+          active
+              ? pct + "%  ·  " + remaining(book)
+              : book.status().label
+                  + "  ·  "
+                  + (book.marked != null && book.pos > 0 && book.pos < book.duration
+                      ? "Saved at " + pct + "%"
+                      : shortTime(book.duration)));
     }
   }
 
@@ -974,65 +1566,142 @@ public class Main extends Activity {
 
   void highlightChapter() {
     int active = b.chapters.floorKey(b.pos);
-    if (active == highlighted) return;
-    TextView old = chapterRows.get(highlighted);
-    if (old != null) {
-      old.setTextColor(l.fg);
-      old.setSelected(false);
-    }
-    TextView now = chapterRows.get(active);
-    if (now != null) {
-      now.setTextColor(l.accent);
-      now.setSelected(true);
+    boolean changed = active != highlighted;
+    for (Map.Entry<Integer, TextView> row : chapterRows.entrySet()) {
+      int at = row.getKey();
+      if (!changed && at != active) continue;
+      TextView v = row.getValue();
+      boolean current = at == active, done = at < active || b.pos >= b.duration;
+      Integer next = b.chapters.higherKey(at);
+      int end = next == null ? b.duration : next;
+      long left = (long) ((end - (current ? b.pos : at)) / (double) s.speed);
+      String detail =
+          done ? "✓ Completed" : current ? "Now  ·  " + shortTime(left) + " left" : shortTime(left);
+      String label = b.chapters.get(at) + "\n" + time(at) + "  ·  " + detail;
+      if (!changed && label.contentEquals(v.getText())) continue;
+      v.setText(label);
+      v.setTextColor(current ? l.accent : done ? l.muted : l.fg);
+      v.setSelected(current);
+      v.setTypeface(l.font, current ? Typeface.BOLD : Typeface.NORMAL);
+      v.setBackground(shape(current ? l.panel : Color.TRANSPARENT, l.radius));
+      if (current && changed && contentsSheet != null) contentsSheet.center(v);
     }
     highlighted = active;
   }
 
+  void dismissNotice() {
+    if (bookmarkNotice != null) {
+      if (bookmarkNotice.getParent() != null)
+        ((ViewGroup) bookmarkNotice.getParent()).removeView(bookmarkNotice);
+      bookmarkNotice = null;
+    }
+  }
+
   void bookmark() {
     s.sample();
-    int at = b.pos;
     Book target = b;
-    input(
-        "Bookmark at " + time(at),
-        target.marks.getOrDefault(at, ""),
-        "Optional note",
-        note -> {
-          target.marks.put(at, Index.fill(note, target.chapters.floorEntry(at).getValue()));
-          s.save(target);
-          s.toast("Bookmark saved at " + time(at));
+    int at = target.pos;
+    boolean existing = target.marks.containsKey(at);
+    if (!existing) {
+      target.marks.put(at, target.chapters.floorEntry(at).getValue());
+      s.save(target);
+      if (bar != null) bar.invalidate();
+    }
+    notice(
+        existing ? "Already bookmarked" : "Bookmark saved",
+        "Edit note",
+        () -> editNote(target, at, false));
+  }
+
+  void jump(int at) {
+    Book target = b;
+    s.jump(at);
+    int old = s.undo;
+    notice(
+        "Jumped to " + time(at),
+        "Undo",
+        () -> {
+          if (s.book == target && old >= 0) s.jump(old);
         });
   }
 
-  void boostMenu() {
-    choose(
-        "Boost · Lower volume first",
-        new String[] {"Off", "+3 dB", "+6 dB", "+9 dB", "+12 dB"},
-        s.boost / 3,
+  void notice(String message, String action, Runnable run) {
+    dismissNotice();
+    FrameLayout frame = findViewById(android.R.id.content);
+    LinearLayout notice = new LinearLayout(this);
+    notice.setGravity(Gravity.CENTER_VERTICAL);
+    notice.setBackground(shape(l.fg, l.radius));
+    notice.setPadding(dp(8), 0, dp(6), 0);
+    TextView saved = label(notice, message, 14, l.bg);
+    saved.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+    saved.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    TextView edit = label(notice, action, 14, l.bg);
+    edit.setTypeface(l.font, Typeface.BOLD);
+    edit.setLayoutParams(new LinearLayout.LayoutParams(-2, dp(48)));
+    edit.setPadding(dp(10), 0, dp(10), 0);
+    touch(
+        edit,
         null,
-        i -> {
-          s.boost = i * 3;
-          s.applyBoost();
-          render();
+        () -> {
+          dismissNotice();
+          run.run();
+        });
+    boolean inPlayer = miniChapter == null;
+    FrameLayout.LayoutParams params =
+        new FrameLayout.LayoutParams(-1, -2, inPlayer ? Gravity.TOP : Gravity.BOTTOM);
+    params.setMargins(
+        root.getPaddingLeft() + dp(12),
+        inPlayer ? root.getPaddingTop() + dp(56) : 0,
+        root.getPaddingRight() + dp(12),
+        root.getPaddingBottom() + dp(88));
+    frame.addView(notice, params);
+    bookmarkNotice = notice;
+    notice.postDelayed(
+        () -> {
+          if (bookmarkNotice == notice) dismissNotice();
+        },
+        6000);
+  }
+
+  void editNote(Book target, int at, boolean reopen) {
+    String old = target.marks.get(at);
+    String fallback = target.chapters.floorEntry(at).getValue();
+    ThemedDialog d = new ThemedDialog(this, "Bookmark at " + time(at));
+    String[] tag = {target.categories.getOrDefault(at, Book.TAGS[0])};
+    TextView cycle = d.toggle("Category  ·  " + tag[0] + "   ▾");
+    LinearLayout choices = d.section();
+    choices.setVisibility(View.GONE);
+    for (String value : Book.TAGS)
+      button(
+          choices,
+          value,
+          false,
+          () -> {
+            tag[0] = value;
+            cycle.setText("Category  ·  " + value + "   ▾");
+            choices.setVisibility(View.GONE);
+          });
+    cycle.setOnClickListener(
+        view -> {
+          getSystemService(InputMethodManager.class)
+              .hideSoftInputFromWindow(view.getWindowToken(), 0);
+          choices.setVisibility(choices.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+        });
+    d.input(
+        fallback.equals(old) ? "" : old,
+        "Optional note",
+        "Save",
+        note -> {
+          target.marks.put(at, Index.fill(note, fallback));
+          if (tag[0].equals(Book.TAGS[0])) target.categories.remove(at);
+          else target.categories.put(at, tag[0]);
+          s.save(target);
+          if (reopen && target == b) contents(1);
         });
   }
 
   void sleepMenu() {
-    choose(
-        "Sleep timer",
-        new String[] {
-          "Off", "End of chapter", "5 min", "10 min", "15 min", "30 min", "45 min", "60 min"
-        },
-        s.sleepAt >= 0 ? 1 : s.deadline == 0 ? 0 : -1,
-        null,
-        i -> {
-          s.sleepAt = -1;
-          s.deadline = 0;
-          if (i == 1) s.chapterSleep();
-          if (i >= 2)
-            s.deadline =
-                SystemClock.elapsedRealtime() + 60000L * new int[] {0, 0, 5, 10, 15, 30, 45, 60}[i];
-          update();
-        });
+    new Controls(this).timer();
   }
 
   void drawTabs(LinearLayout tabs) {
@@ -1049,7 +1718,7 @@ public class Main extends Activity {
                 tab = i;
                 drawTabs(tabs);
                 list();
-                contentsSheet.scrollTop();
+                if (tab != 0) contentsSheet.scrollTop();
               });
       option.setSelected(i == tab);
       limit(option, 1);
@@ -1109,8 +1778,33 @@ public class Main extends Activity {
             });
       else if (b.marks.isEmpty())
         label(entries, "Tap Bookmark on the player to save a position.", 14, l.muted);
-      for (Map.Entry<Integer, String> m : (tab == 0 ? b.chapters : b.marks).entrySet())
-        item(m.getKey(), m.getValue());
+      if (tab == 1 && !b.marks.isEmpty()) {
+        button(
+            entries,
+            category.isEmpty() ? "All categories  ▾" : category + "  ▾",
+            false,
+            () -> {
+              String[] tags = new String[Book.TAGS.length + 1];
+              tags[0] = "All categories";
+              System.arraycopy(Book.TAGS, 0, tags, 1, Book.TAGS.length);
+              choose(
+                  "Bookmark category",
+                  tags,
+                  i -> {
+                    category = i == 0 ? "" : tags[i];
+                    contents(1);
+                  });
+            });
+      }
+      int shown = 0;
+      for (Map.Entry<Integer, String> m : (tab == 0 ? b.chapters : b.marks).entrySet()) {
+        String tag = b.categories.getOrDefault(m.getKey(), Book.TAGS[0]);
+        if (tab == 1 && !category.isEmpty() && !tag.equals(category)) continue;
+        item(m.getKey(), (tab == 1 && !tag.equals(Book.TAGS[0]) ? tag + " · " : "") + m.getValue());
+        shown++;
+      }
+      if (tab == 1 && shown == 0 && !b.marks.isEmpty())
+        label(entries, "No bookmarks in this category", 14, l.muted);
       if (tab == 0) highlightChapter();
     }
   }
@@ -1123,18 +1817,25 @@ public class Main extends Activity {
         null,
         () -> {
           contentsSheet.dismiss();
-          s.jump(at);
+          jump(at);
         });
     t.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
     t.setPadding(dp(10), 0, dp(8), 0);
-    if (tab == 0) chapterRows.put(at, t);
+    if (tab == 0) {
+      chapterRows.put(at, t);
+      t.setPadding(dp(10), dp(9), dp(8), dp(9));
+    }
     if (tab == 1) {
+      iconButton(
+          r, R.drawable.ic_edit, "Edit bookmark at " + time(at), () -> editNote(b, at, true));
       iconButton(
           r,
           R.drawable.ic_close,
           "Delete bookmark at " + time(at),
           () -> {
             b.marks.remove(at);
+            b.categories.remove(at);
+            if (bar != null) bar.invalidate();
             s.save();
             list();
           });
@@ -1154,19 +1855,7 @@ public class Main extends Activity {
   }
 
   void playbackSpeed() {
-    ThemedDialog dialog = new ThemedDialog(this, "Audio settings");
-    dialog.message("Playback speed");
-    for (float rate : new float[] {.5f, .75f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f}) {
-      String label = rateLabel(rate);
-      dialog.speed(label, s.speed == rate, () -> s.rate(rate));
-    }
-    dialog.option(
-        "Volume boost   ·   " + (s.boost == 0 ? "Off" : "+" + s.boost + " dB") + "   ›",
-        false,
-        null,
-        this::boostMenu);
-    dialog.action("Close", null);
-    dialog.show();
+    new Controls(this).audio();
   }
 
   void choose(String title, String[] options, Choice fn) {
@@ -1221,49 +1910,140 @@ public class Main extends Activity {
         });
   }
 
-  void markStatus(Book x) {
-    ThemedDialog dialog = new ThemedDialog(this, "Listening status");
-    dialog.message(
-        "Your listening position stays saved. Starting playback updates the status again.");
-    for (Book.Status status : Book.Status.values()) {
-      dialog.option(
-          status.label,
-          x.status() == status,
-          null,
-          () -> {
-            x.marked = status;
-            s.save(x);
-            render();
-            s.toast("Marked as " + status.label);
-          });
-    }
-    dialog.action("Cancel", null);
-    dialog.show();
-  }
-
   void bookOptions(Book x) {
     ThemedDialog menu = new ThemedDialog(this, x.name());
-    menu.option("Status  ·  " + x.status().label, false, null, () -> markStatus(x));
-    menu.option("Edit title", false, null, () -> editBook(x, true));
-    menu.option("Edit author", false, null, () -> editBook(x, false));
-    if (Index.lookup(x.title, x.author, x.art(this).exists()))
-      menu.option("Find missing details online", false, null, () -> search(x));
+    menu.statuses(
+        x,
+        status -> {
+          x.marked = status;
+          s.save(x);
+          render();
+          s.toast("Marked as " + status.label + " · Position saved");
+        });
+    menu.option(
+        "Edit book details",
+        false,
+        null,
+        () -> editBook(x, x.title, x.author, x.series, x.narrator, null));
+    menu.separate();
     menu.option("Remove from library", false, null, () -> confirmRemove(x));
-    menu.action("Cancel", null);
+    menu.action("Close", null);
     menu.show();
   }
 
-  void editBook(Book x, boolean title) {
-    input(
-        title ? "Book title" : "Author",
-        title ? x.name() : x.author,
-        title ? "Title" : "Author",
-        value -> {
-          if (title) x.title = value;
-          else x.author = value;
-          s.save(x);
-          render();
+  void editBook(Book x, String title, String author, String series, String narrator, Uri selected) {
+    ThemedDialog editor = new ThemedDialog(this, "Edit book details");
+    editor.message("Title");
+    EditText name = editor.entry(title, x.fallback, true);
+    editor.message("Author");
+    EditText writer = editor.entry(author, "Unknown author", true);
+    editor.message("Series");
+    EditText collection = editor.entry(series, "Optional series", true);
+    editor.message("Narrator");
+    EditText reader = editor.entry(narrator, "Optional narrator", false);
+    editor.option(
+        selected != null
+            ? "New cover selected · Change"
+            : x.art(this).exists() ? "Replace cover from device" : "Choose cover from device",
+        false,
+        null,
+        () -> {
+          coverDraft = new Bundle();
+          coverDraft.putString("id", x.id);
+          coverDraft.putString("title", name.getText().toString());
+          coverDraft.putString("author", writer.getText().toString());
+          coverDraft.putString("series", collection.getText().toString());
+          coverDraft.putString("narrator", reader.getText().toString());
+          coverDraft.putParcelable("uri", selected);
+          Intent choose =
+              new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                  .setType("image/*")
+                  .addCategory(Intent.CATEGORY_OPENABLE);
+          startActivityForResult(choose, PICK_COVER);
         });
+    Runnable save =
+        () -> {
+          x.title = name.getText().toString().trim();
+          x.author = writer.getText().toString().trim();
+          x.series = collection.getText().toString().trim();
+          x.narrator = reader.getText().toString().trim();
+          s.save(x);
+          s.refresh();
+        };
+    if (selected == null && !s.enabled("localOnly")) {
+      TextView lookup =
+          editor.option(
+              "Save & find missing details online",
+              false,
+              null,
+              () -> {
+                save.run();
+                if (Index.lookup(x.title, x.author, x.art(this).exists())) search(x);
+                else s.toast("All details are filled in");
+              });
+      boolean hasCover = x.art(this).exists();
+      TextWatcher watch =
+          new TextWatcher() {
+            public void beforeTextChanged(CharSequence t, int start, int count, int after) {}
+
+            public void onTextChanged(CharSequence t, int start, int before, int count) {}
+
+            public void afterTextChanged(Editable value) {
+              lookup.setVisibility(
+                  Index.lookup(name.getText().toString(), writer.getText().toString(), hasCover)
+                      ? View.VISIBLE
+                      : View.GONE);
+            }
+          };
+      name.addTextChangedListener(watch);
+      writer.addTextChangedListener(watch);
+      watch.afterTextChanged(name.getText());
+    }
+    editor.action("Cancel", null);
+    editor.action(
+        "Save",
+        () -> {
+          save.run();
+          if (selected != null)
+            task(
+                "Saving cover…",
+                () -> {
+                  try (InputStream in = getContentResolver().openInputStream(selected);
+                      ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+                    byte[] buffer = new byte[16384];
+                    int n;
+                    while ((n = in.read(buffer)) != -1) {
+                      if (bytes.size() + n > 16000000) throw new IOException();
+                      bytes.write(buffer, 0, n);
+                    }
+                    if (!Book.cover(x.art(this), bytes.toByteArray(), true))
+                      throw new IOException();
+                  }
+                  return () -> {
+                    covers.invalidate(x);
+                    render();
+                  };
+                },
+                "Could not read cover. Choose an image under 16 MB. Text saved.");
+        });
+    editor.show();
+  }
+
+  void resumeEditor() {
+    restoreEditor = false;
+    Bundle draft = coverDraft;
+    coverDraft = null;
+    for (Book x : s.books)
+      if (x.id.equals(draft.getString("id"))) {
+        editBook(
+            x,
+            draft.getString("title"),
+            draft.getString("author"),
+            draft.getString("series", ""),
+            draft.getString("narrator", ""),
+            draft.getParcelable("uri"));
+        break;
+      }
   }
 
   void confirmRemove(Book x) {
@@ -1281,7 +2061,7 @@ public class Main extends Activity {
           if (x == b) s.select(s.books.isEmpty() ? null : s.books.get(0));
           s.prefs.edit().remove("book." + x.id).apply();
           x.delete(this);
-          render();
+          s.refresh();
         });
     dialog.show();
   }
@@ -1297,6 +2077,16 @@ public class Main extends Activity {
 
   protected void onActivityResult(int request, int result, Intent intent) {
     super.onActivityResult(request, result, intent);
+    if (request == PICK_COVER && coverDraft != null) {
+      if (result == RESULT_OK
+          && intent != null
+          && intent.getData() != null
+          && "content".equals(intent.getData().getScheme()))
+        coverDraft.putParcelable("uri", intent.getData());
+      if (s == null) restoreEditor = true;
+      else resumeEditor();
+      return;
+    }
     if (result != RESULT_OK || intent == null) return;
     if (request == AudioFolder.REQUEST && intent.getData() != null) {
       Uri tree = intent.getData();
@@ -1325,7 +2115,8 @@ public class Main extends Activity {
             s.books.add(0, x);
             if (s.playing) {
               s.save(x);
-              library();
+              browsing = true;
+              s.refresh();
               return;
             }
             browsing = false;
@@ -1405,7 +2196,8 @@ public class Main extends Activity {
   }
 
   void search(Book target) {
-    if (!Index.lookup(target.title, target.author, target.art(this).exists())) return;
+    if (s.enabled("localOnly")
+        || !Index.lookup(target.title, target.author, target.art(this).exists())) return;
     ThemedDialog dialog = new ThemedDialog(this, "Search Open Library");
     dialog.message(
         "Only the text below is sent when you search. Open Library sees your IP address. Selecting"
@@ -1455,7 +2247,7 @@ public class Main extends Activity {
                         target.title = Index.fill(target.title, titles.get(j));
                         target.author = Index.fill(target.author, authors.get(j));
                         s.save(target);
-                        render();
+                        s.refresh();
                         if (!target.art(this).exists() && covers.get(j) > 0)
                           task(
                               "Saving cover…",

@@ -230,8 +230,11 @@ final class FolderMenu {
             for (Book book : added) batch.putString("book." + book.id, book.data());
             batch.apply();
             host.s.books.addAll(0, added);
-            if (host.s.playing) host.library();
-            else {
+            host.page = "";
+            if (host.s.playing) {
+              host.browsing = true;
+              host.s.refresh();
+            } else {
               host.browsing = added.size() > 1;
               host.tab = 0;
               host.s.select(added.get(0));

@@ -11,6 +11,8 @@ import java.io.*;
 import java.util.*;
 
 public class Player extends Service {
+  static boolean widgetPlaying;
+
   class Link extends Binder {
     Player get() {
       return Player.this;
@@ -36,28 +38,141 @@ public class Player extends Service {
           .build();
   float speed;
   int boost, base, sleepAt = -1;
-  long deadline, lastSave;
+  long deadline, lastSave, timerLength;
+  java.util.function.Consumer<String> feedback;
   boolean playing, seeking;
   Handler handler = new Handler(Looper.getMainLooper());
-  Runnable changed;
+  Runnable changed, libraryChanged;
+  SleepMotion motion;
+  Silence analysis;
+  long grace, measured;
+  int undo = -1;
+  long nextDay;
+  String day;
+
+  boolean enabled(String option) {
+    return prefs.getBoolean(option, false);
+  }
+
+  void account() {
+    long now = SystemClock.elapsedRealtime();
+    if (playing && book != null && measured > 0 && !seeking && !enabled("noStats")) {
+      long wall = System.currentTimeMillis();
+      if (day == null || wall >= nextDay || wall < nextDay - 90000000) {
+        java.time.LocalDate today = java.time.LocalDate.now();
+        day = today.toString();
+        nextDay =
+            today
+                .plusDays(1)
+                .atStartOfDay(java.time.ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli();
+      }
+      long elapsed = Math.max(0, now - measured);
+      book.listened += elapsed;
+      book.days.merge(day, elapsed, Long::sum);
+    }
+    measured = now;
+  }
+
+  void analyze() {
+    stopAnalysis();
+    if (!playing || !enabled("silence")) return;
+    Book current = book;
+    analysis =
+        new Silence(
+            new File(book.dir(this), book.tracks.get(base)),
+            book.pos - base,
+            () ->
+                handler.post(
+                    () -> {
+                      if (current == book && playing && enabled("silence"))
+                        toast("Silence detection unavailable on this track");
+                    }));
+  }
+
+  void stopAnalysis() {
+    if (analysis != null) analysis.stop();
+    analysis = null;
+  }
+
+  void setSleep(int minutes) {
+    endGrace();
+    motion.listen(false);
+    timerLength = minutes > 0 ? 60000L * minutes : 0;
+    deadline = timerLength > 0 ? SystemClock.elapsedRealtime() + timerLength : 0;
+    sleepAt = -1;
+    if (minutes < 0) chapterSleep();
+    adjustSleep(SystemClock.elapsedRealtime());
+    refresh();
+  }
+
+  void adjustSleep(long now) {
+    long left =
+        deadline > 0
+            ? deadline - now
+            : sleepAt >= 0 ? (long) ((sleepAt - book.pos) / (double) speed) : Long.MAX_VALUE;
+    if (playing && p != null) {
+      float gain = enabled("fade") ? Listening.volume(left) : 1f;
+      p.setVolume(gain, gain);
+    }
+    motion.listen(enabled("shake") && ((playing && left <= 30000) || grace > now));
+  }
+
+  void endGrace() {
+    if (grace == 0) return;
+    grace = 0;
+    motion.listen(false);
+    if (!playing) {
+      stopForeground(true);
+      stopSelf();
+    }
+  }
+
+  void expire() {
+    if (playing && enabled("shake") && motion.sensor != null && book.pos < book.duration) {
+      grace = SystemClock.elapsedRealtime() + 30000;
+      motion.listen(true);
+    }
+    deadline = 0;
+    sleepAt = -1;
+    pause();
+    refresh();
+  }
+
+  void externalPlay(String id) {
+    for (Book x : books)
+      if (x.id.equals(id)) {
+        if (x != book) select(x);
+        play();
+        return;
+      }
+  }
 
   void refresh() {
     if (changed != null) changed.run();
+    if (libraryChanged != null) libraryChanged.run();
+    widgetPlaying = playing;
+    HomeWidget.update(this, books, book, playing);
   }
 
   void toast(String s) {
-    Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+    if (feedback != null) feedback.accept(s);
+    else Toast.makeText(this, s, Toast.LENGTH_LONG).show();
   }
 
   BroadcastReceiver unplug =
       new BroadcastReceiver() {
         public void onReceive(Context c, Intent i) {
+          endGrace();
           pause();
         }
       };
 
   public void onCreate() {
     super.onCreate();
+    widgetPlaying = false;
+    motion = new SleepMotion(this);
     prefs = getSharedPreferences("player", 0);
     for (String key : prefs.getAll().keySet())
       if (key.startsWith("book.")) {
@@ -91,6 +206,21 @@ public class Player extends Service {
     session = new MediaSession(this, "LSTN");
     session.setCallback(
         new MediaSession.Callback() {
+          public void onPlayFromMediaId(String id, Bundle extras) {
+            if (enabled("auto")) externalPlay(id);
+          }
+
+          public void onPlayFromSearch(String query, Bundle extras) {
+            if (!enabled("auto")) return;
+            if (query == null || query.trim().isEmpty()) {
+              play();
+              return;
+            }
+            List<Book> found = new ArrayList<>();
+            LibraryOrder.filter(books, query, null, found);
+            if (!found.isEmpty()) externalPlay(found.get(0).id);
+          }
+
           public void onPlay() {
             play();
           }
@@ -115,6 +245,7 @@ public class Player extends Service {
             if (book != null) jump(Index.seek(0, t, book.duration));
           }
         });
+    publish();
     handler.post(tick);
   }
 
@@ -128,7 +259,9 @@ public class Player extends Service {
                     | PlaybackState.ACTION_PLAY_PAUSE
                     | PlaybackState.ACTION_REWIND
                     | PlaybackState.ACTION_FAST_FORWARD
-                    | PlaybackState.ACTION_SEEK_TO)
+                    | PlaybackState.ACTION_SEEK_TO
+                    | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID
+                    | PlaybackState.ACTION_PLAY_FROM_SEARCH)
             .setState(
                 playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, book.pos, speed)
             .build());
@@ -147,7 +280,8 @@ public class Player extends Service {
     startForeground(
         1,
         new Notification.Builder(this, "audio")
-            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setColor(Look.current(this).accent)
+            .setSmallIcon(R.drawable.folded_pages)
             .setContentTitle("LSTN")
             .setContentText("Audiobook playback")
             .setContentIntent(open)
@@ -158,7 +292,16 @@ public class Player extends Service {
   }
 
   public int onStartCommand(Intent i, int flags, int startId) {
-    if (!playing) stopSelf(startId);
+    if (i != null && book != null) {
+      String action = i.getAction();
+      if ("toggle".equals(action)) {
+        if (playing) pause();
+        else play();
+      }
+      if ("back".equals(action)) skip(-20000);
+      if ("next".equals(action)) skip(20000);
+    }
+    if (!playing && grace == 0) stopSelf(startId);
     return START_NOT_STICKY;
   }
 
@@ -174,6 +317,8 @@ public class Player extends Service {
   }
 
   void select(Book b) {
+    endGrace();
+    undo = -1;
     pause();
     release();
     deadline = 0;
@@ -184,6 +329,7 @@ public class Player extends Service {
   }
 
   void release() {
+    stopAnalysis();
     if (effect != null) {
       effect.release();
       effect = null;
@@ -202,29 +348,41 @@ public class Player extends Service {
 
   void pause() {
     if (!playing) return;
+    account();
     sample();
+    book.pausedAt = System.currentTimeMillis();
+    stopAnalysis();
     playing = false;
     p.pause();
     save();
     publish();
     manager.abandonAudioFocusRequest(focus);
     session.setActive(false);
-    stopForeground(true);
-    stopSelf();
+    if (grace == 0) {
+      motion.listen(false);
+      stopForeground(true);
+      stopSelf();
+    }
     refresh();
   }
 
   void log(String action) {
+    if (enabled("noHistory")) return;
     book.history.add(0, book.pos + "|" + System.currentTimeMillis() + "|" + action);
     if (book.history.size() > 100) book.history.remove(100);
   }
 
   void play() {
     if (book == null || playing) return;
+    boolean extending = grace > 0;
+    grace = 0;
     int previous = book.pos;
+    if (enabled("rewind") && !extending && book.pausedAt > 0 && book.pos < book.duration)
+      book.pos = Listening.resume(book.pos, System.currentTimeMillis() - book.pausedAt);
     if (book.pos >= book.duration) book.pos = 0;
     start();
     if (playing) {
+      book.pausedAt = 0;
       book.started(System.currentTimeMillis());
       log("Played");
     } else book.pos = previous;
@@ -250,10 +408,12 @@ public class Player extends Service {
         p.setOnCompletionListener(
             mp -> {
               if (p != mp || !playing || seeking) return;
+              account();
               Integer next = book.tracks.higherKey(base);
               int end = next == null ? book.duration : next;
               if (next == null || (sleepAt >= 0 && end >= sleepAt)) {
-                pause();
+                if (next != null) expire();
+                else pause();
                 book.reached(end);
                 sleepAt = -1;
                 deadline = 0;
@@ -284,6 +444,9 @@ public class Player extends Service {
       p.setPlaybackParams(new PlaybackParams().setSpeed(speed));
       p.start();
       playing = true;
+      measured = SystemClock.elapsedRealtime();
+      adjustSleep(measured);
+      analyze();
       publish();
     } catch (Exception e) {
       failure();
@@ -291,6 +454,8 @@ public class Player extends Service {
   }
 
   void failure() {
+    motion.listen(false);
+    grace = 0;
     playing = false;
     release();
     manager.abandonAudioFocusRequest(focus);
@@ -335,13 +500,19 @@ public class Player extends Service {
   }
 
   void jump(int at) {
+    endGrace();
+    account();
     sample();
+    undo = book.pos;
+
     log("Before jump");
     boolean resume = playing && at < book.duration;
     if (!resume) pause();
     book.pos = at;
+    book.pausedAt = 0;
     if (sleepAt >= 0) chapterSleep();
     if (resume) start();
+    publish();
     save();
     refresh();
   }
@@ -349,6 +520,7 @@ public class Player extends Service {
   void chapterSleep() {
     Integer next = book.chapters.higherKey(book.pos);
     sleepAt = next == null ? book.duration : next;
+    timerLength = Math.max(1, sleepAt - book.pos);
     deadline = 0;
   }
 
@@ -356,17 +528,27 @@ public class Player extends Service {
       new Runnable() {
         public void run() {
           long now = SystemClock.elapsedRealtime();
-          if (deadline > 0 && now >= deadline) {
-            deadline = 0;
-            pause();
-            refresh();
-          }
+          account();
+          if (grace != 0 && now >= grace) endGrace();
+          if (deadline > 0 && now >= deadline) expire();
           if (playing) {
             sample();
+            adjustSleep(now);
+            if (analysis != null && !seeking) {
+              int limit = book.chapterEnd(book.pos);
+              Integer next = book.tracks.higherKey(base);
+              if (next != null) limit = Math.min(limit, next);
+              int to = base + analysis.target(book.pos - base, limit - base);
+              if (to > book.pos) {
+                seeking = true;
+                p.seekTo(to - base, MediaPlayer.SEEK_CLOSEST);
+                book.pos = to;
+                publish();
+              }
+            }
             if (sleepAt >= 0 && book.pos >= sleepAt) {
               int at = sleepAt;
-              sleepAt = -1;
-              pause();
+              expire();
               book.reached(at);
               save();
               refresh();
@@ -384,8 +566,10 @@ public class Player extends Service {
     handler.removeCallbacksAndMessages(null);
     pause();
     release();
+    motion.listen(false);
     session.release();
     unregisterReceiver(unplug);
+    widgetPlaying = false;
     super.onDestroy();
   }
 }
